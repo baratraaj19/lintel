@@ -41,25 +41,21 @@ pub fn settings_path() -> PathBuf {
     config_dir().join("settings.json")
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IdleStyle {
     /// A small black pill at the top of the screen.
+    #[default]
     Pill,
     /// Nothing visible until something happens or the shortcut is pressed.
     Hidden,
 }
 
-impl Default for IdleStyle {
-    fn default() -> Self {
-        Self::Pill
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ScreenChoice {
     /// The main screen (the one holding the menu bar / taskbar).
+    #[default]
     Primary,
     /// The screen the pointer is on.
     Active,
@@ -67,24 +63,13 @@ pub enum ScreenChoice {
     All,
 }
 
-impl Default for ScreenChoice {
-    fn default() -> Self {
-        Self::Primary
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AnimationSpeed {
     Gentle,
+    #[default]
     Normal,
     Snappy,
-}
-
-impl Default for AnimationSpeed {
-    fn default() -> Self {
-        Self::Normal
-    }
 }
 
 pub fn default_shortcut() -> String {
@@ -143,16 +128,10 @@ impl Default for LiveActivitySettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ModuleSettings {
     pub enabled: bool,
-}
-
-impl Default for ModuleSettings {
-    fn default() -> Self {
-        Self { enabled: false }
-    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
