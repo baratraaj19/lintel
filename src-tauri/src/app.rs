@@ -12,6 +12,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 use crate::platform::{self, NotchInfo};
 use crate::runtime::{self, Runtime};
+use crate::settings::{self, AppSettings, PlatformSummary, SharedSettings};
 
 /// A bare Escape, as the global-shortcut plugin spells it.
 const ESCAPE: &str = "Escape";
@@ -19,7 +20,6 @@ const ESCAPE: &str = "Escape";
 fn is_escape(shortcut: &Shortcut) -> bool {
     shortcut.matches(Modifiers::empty(), Code::Escape)
 }
-use crate::settings::{self, AppSettings, PlatformSummary, SharedSettings};
 
 fn init_logging() {
     let _ = env_logger::Builder::from_env(
