@@ -193,6 +193,21 @@ impl AppSettings {
         }
         let mut root = serde_json::to_value(&*self)?;
         let segments: Vec<&str> = key.split('.').collect();
+        // The serialized model is the list of valid paths, so anything missing
+        // from it is a typo. Without this check `general.nonsense` would be
+        // written to the settings file and silently ignored. Module entries are
+        // the exception: any module id may be stored, even one this build does
+        // not know yet.
+        if segments[0] != "modules" {
+            let mut node = &root;
+            for segment in segments.iter().copied() {
+                node = node
+                    .get(segment)
+                    .ok_or_else(|| anyhow!("unknown settings key '{key}'"))?;
+            }
+        } else if root.get("modules").is_none() {
+            return Err(anyhow!("unknown settings group '{key}'"));
+        }
         set_path(&mut root, &segments, value)?;
         let mut next: Self = serde_json::from_value(root)
             .with_context(|| format!("'{key}' rejected by the settings model"))?;
