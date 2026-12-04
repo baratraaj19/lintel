@@ -1,1 +1,0 @@
-{"default":{"identifier":"default","description":"Core permissions for the notch overlay and the settings window.","local":true,"windows":["notch*","settings"],"permissions":["core:default"]}}

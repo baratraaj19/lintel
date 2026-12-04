@@ -133,7 +133,11 @@ pub struct ModuleDescriptor {
 /// Everything a module may touch. Modules never hold the Tauri window themselves.
 #[derive(Clone)]
 pub struct ModuleContext {
+    // Read by the real implementations from step 2 on; the step 1 placeholders
+    // only need to exist so the framework has one context type.
+    #[allow(dead_code)]
     pub app: tauri::AppHandle,
+    #[allow(dead_code)]
     pub settings: SharedSettings,
 }
 
@@ -163,7 +167,9 @@ pub trait Module: Send {
     fn start(&mut self, ctx: &ModuleContext) -> Result<()>;
     fn stop(&mut self);
 
-    /// The module's own snapshot for its panel.
+    /// The module's own snapshot for its panel. Nothing reads it while every
+    /// module is a placeholder; the panels start using it in step 2.
+    #[allow(dead_code)]
     fn state(&self) -> Value {
         Value::Null
     }

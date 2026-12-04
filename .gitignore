@@ -3,6 +3,8 @@ dist/
 src-tauri/target/
 # app icons are generated from scripts/gen-icons.mjs (bun install runs it)
 src-tauri/icons/
+# Tauri regenerates these ACL schemas on every build
+src-tauri/gen/schemas/
 *.log
 .DS_Store
 Thumbs.db
