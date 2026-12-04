@@ -1,16 +1,24 @@
 //! App wiring: logging, tray icon, global shortcut, settings window, lifecycle.
 
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 
 use anyhow::{anyhow, Context, Result};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use crate::platform::{self, NotchInfo};
 use crate::runtime::{self, Runtime};
+
+/// A bare Escape, as the global-shortcut plugin spells it.
+const ESCAPE: &str = "Escape";
+
+fn is_escape(shortcut: &Shortcut) -> bool {
+    shortcut.matches(Modifiers::empty(), Code::Escape)
+}
 use crate::settings::{self, AppSettings, PlatformSummary, SharedSettings};
 
 fn init_logging() {
@@ -63,11 +71,19 @@ pub fn run(demo: bool) -> Result<()> {
     tauri::Builder::default()
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        if let Err(err) = runtime::toggle_expanded(app) {
-                            log::error!("could not toggle the panel: {err}");
-                        }
+                .with_handler(|app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    // Escape is registered only while the panel is open, by
+                    // `sync_escape` below.
+                    let changed = if is_escape(shortcut) {
+                        runtime::collapse(app)
+                    } else {
+                        runtime::toggle_expanded(app)
+                    };
+                    if let Err(err) = changed {
+                        log::error!("the panel could not change state: {err}");
                     }
                 })
                 .build(),
@@ -180,13 +196,39 @@ pub fn register_shortcut(app: &AppHandle) {
     let runtime = app.state::<Runtime>();
     let shortcut = settings::read(&runtime.settings).general.shortcut.clone();
     let _ = app.global_shortcut().unregister_all();
-    if shortcut.is_empty() {
+    // `unregister_all` also dropped Escape; claim it again if the panel is open.
+    runtime.escape_claimed.store(false, Ordering::Relaxed);
+    if !shortcut.is_empty() {
+        if let Err(err) = app.global_shortcut().register(shortcut.as_str()) {
+            runtime.warn(format!(
+                "The global shortcut '{shortcut}' could not be registered: {err}"
+            ));
+        }
+    }
+    sync_escape(app);
+}
+
+/// The notch window is non-activating, so it never holds the keyboard and its
+/// webview never hears Esc on its own. While the panel is open Lintel therefore
+/// claims Escape as a global shortcut, and releases it the moment the panel
+/// closes, so Esc keeps working normally everywhere else.
+pub fn sync_escape(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let wanted = runtime::is_expanded(app);
+    if wanted == runtime.escape_claimed.load(Ordering::Relaxed) {
         return;
     }
-    if let Err(err) = app.global_shortcut().register(shortcut.as_str()) {
-        runtime.warn(format!(
-            "The global shortcut '{shortcut}' could not be registered: {err}"
-        ));
+    if wanted {
+        match app.global_shortcut().register(ESCAPE) {
+            Ok(()) => runtime.escape_claimed.store(true, Ordering::Relaxed),
+            Err(err) => runtime.warn(format!(
+                "Escape could not be claimed while the panel is open, so Esc outside the panel \
+                 will not close it: {err}"
+            )),
+        }
+    } else {
+        let _ = app.global_shortcut().unregister(ESCAPE);
+        runtime.escape_claimed.store(false, Ordering::Relaxed);
     }
 }
 

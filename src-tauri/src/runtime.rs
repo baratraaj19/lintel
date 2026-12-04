@@ -2,7 +2,7 @@
 //! pushes snapshots to the frontend, module lifecycle and the settings payload.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -98,6 +98,9 @@ pub struct Runtime {
     pub ui: Mutex<UiState>,
     pub demo: bool,
     pub ticks: AtomicU64,
+    /// Whether the bare Escape shortcut is currently claimed (only while the
+    /// panel is open; see `crate::app::sync_escape`).
+    pub escape_claimed: AtomicBool,
     pub last_emit: Mutex<String>,
     pub warnings: Mutex<Vec<String>>,
     pub settings_path: PathBuf,
@@ -120,6 +123,7 @@ impl Runtime {
             ui: Mutex::new(UiState::default()),
             demo,
             ticks: AtomicU64::new(0),
+            escape_claimed: AtomicBool::new(false),
             last_emit: Mutex::new(String::new()),
             warnings: Mutex::new(warnings),
             settings_path,
@@ -447,10 +451,16 @@ pub fn spawn_ticker(app: AppHandle) {
     }
 }
 
+pub fn is_expanded(app: &AppHandle) -> bool {
+    let runtime = app.state::<Runtime>();
+    lock(&runtime.ui).size == NotchSize::Expanded
+}
+
 pub fn expand(app: &AppHandle) -> Result<()> {
     let runtime = app.state::<Runtime>();
     lock(&runtime.ui).size = NotchSize::Expanded;
     apply_geometry(app);
+    crate::app::sync_escape(app);
     emit(app);
     Ok(())
 }
@@ -464,6 +474,7 @@ pub fn collapse(app: &AppHandle) -> Result<()> {
         NotchSize::Live
     };
     apply_geometry(app);
+    crate::app::sync_escape(app);
     emit(app);
     Ok(())
 }
@@ -499,7 +510,18 @@ pub fn set_paused(app: &AppHandle, paused: bool) -> Result<()> {
 pub fn set_visible(app: &AppHandle, visible: bool) -> Result<()> {
     let runtime = app.state::<Runtime>();
     lock(&runtime.ui).hidden = !visible;
+    if !visible {
+        // Hiding the notch closes the panel with it, so nothing keeps the
+        // Escape shortcut claimed while the panel cannot be seen.
+        let (activities, _) = collect_activities(app);
+        lock(&runtime.ui).size = if activities.is_empty() {
+            NotchSize::Idle
+        } else {
+            NotchSize::Live
+        };
+    }
     apply_geometry(app);
+    crate::app::sync_escape(app);
     emit(app);
     Ok(())
 }

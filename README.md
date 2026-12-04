@@ -46,6 +46,8 @@ What the shell already does:
   or two activities), **expanded** (a 5-tab panel below the notch).
 - Idle/live are driven by the activity engine; the panel opens on hover after a delay, on click,
   or on scroll-down, and closes on pointer-leave after a delay, on Esc, or from the shortcut.
+  Because the notch window never takes focus, Esc is claimed as a global shortcut only while the
+  panel is open and released again as soon as it closes.
 - A configurable live-activity priority order with rotation when several things are happening.
 - `--demo` fakes a rotating set of activities so the shell can be judged without any integration.
 - Tray (Windows) / menu bar (macOS) icon: show/hide, settings, pause all features, quit.
@@ -87,7 +89,10 @@ bun install
 bun run tauri build        # Windows: NSIS installer · macOS: .dmg
 ```
 
-Outputs land in `src-tauri/target/release/bundle/`.
+Outputs land in `src-tauri/target/release/bundle/` (Windows:
+`bundle/nsis/Lintel_0.1.0_x64-setup.exe`). The **Installers** workflow builds the same files on
+GitHub and keeps them as artifacts (Actions → Installers → Run workflow). They are unsigned, so
+Windows Smart App Control or SmartScreen will warn about them.
 
 ### Command line
 
@@ -131,6 +136,18 @@ Built and checked on **Windows 11** only. The macOS code paths are written again
 APIs but have not been executed on a Mac from this machine; treat them as unverified until
 they are tried. The two things that matter there are the window level
 (`NSStatusWindowLevel` + 1, `objc2`) and notch detection (`NSScreen.safeAreaInsets`).
+
+Because Windows Smart App Control on that machine refuses locally compiled binaries, the checks
+that need to run code live in CI (`.github/workflows/ci.yml`), on both supported targets:
+
+| Job | What it runs |
+| --- | --- |
+| Frontend | `bun install`, `tsc --noEmit`, `vite build` |
+| Format | `cargo fmt --all --check` |
+| Rust (Windows + macOS) | `cargo clippy --all-targets -- -D warnings`, `cargo test` |
+
+Anything that only fails at runtime (the tray, the notch geometry, animation timings) is still
+only verifiable by running the app on a machine without Smart App Control.
 
 ## Architecture
 
