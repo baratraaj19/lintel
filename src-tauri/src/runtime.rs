@@ -453,7 +453,8 @@ pub fn spawn_ticker(app: AppHandle) {
 
 pub fn is_expanded(app: &AppHandle) -> bool {
     let runtime = app.state::<Runtime>();
-    lock(&runtime.ui).size == NotchSize::Expanded
+    let size = lock(&runtime.ui).size;
+    size == NotchSize::Expanded
 }
 
 pub fn expand(app: &AppHandle) -> Result<()> {
