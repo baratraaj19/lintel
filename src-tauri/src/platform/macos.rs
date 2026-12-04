@@ -34,19 +34,17 @@ fn ns_window(window: &WebviewWindow) -> Result<&'static NSWindow> {
 
 pub fn configure(window: &WebviewWindow) -> Result<()> {
     let ns_window = ns_window(window)?;
-    unsafe {
-        ns_window.setLevel(ABOVE_MENU_BAR);
-        ns_window.setCollectionBehavior(
-            NSWindowCollectionBehavior::CanJoinAllSpaces
-                | NSWindowCollectionBehavior::Stationary
-                | NSWindowCollectionBehavior::FullScreenAuxiliary
-                | NSWindowCollectionBehavior::IgnoresCycle,
-        );
-        ns_window.setMovable(false);
-        ns_window.setOpaque(false);
-        ns_window.setHasShadow(false);
-        ns_window.setIgnoresMouseEvents(false);
-    }
+    ns_window.setLevel(ABOVE_MENU_BAR);
+    ns_window.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::Stationary
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::IgnoresCycle,
+    );
+    ns_window.setMovable(false);
+    ns_window.setOpaque(false);
+    ns_window.setHasShadow(false);
+    ns_window.setIgnoresMouseEvents(false);
     Ok(())
 }
 
