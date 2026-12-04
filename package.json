@@ -1,0 +1,23 @@
+{
+  "name": "lintel",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Lintel — a dynamic-island style notch hub for Windows and macOS",
+  "scripts": {
+    "dev": "vite --port 1420 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 1420",
+    "icons": "node scripts/gen-icons.mjs",
+    "postinstall": "node scripts/gen-icons.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.1.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}

@@ -1,0 +1,70 @@
+/* Lintel design tokens. The whole look is driven from this block. */
+:root {
+  color-scheme: dark;
+
+  --notch-bg: #050507;
+  --notch-bg-soft: #0b0b0e;
+  --panel-bg: #08080a;
+  --panel-raised: #111114;
+
+  --text: #f5f2ea;
+  --muted: #8d8d97;
+  --dim: #5b5b64;
+
+  --line: rgba(255, 255, 255, 0.075);
+  --line-strong: rgba(255, 255, 255, 0.16);
+
+  --blue: #6fa8ff;
+  --orange: #f0a35e;
+  --green: #67d391;
+  --red: #ff7373;
+
+  --font:
+    "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+    system-ui, sans-serif;
+  --mono: "Cascadia Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-shell: 6px;
+  --radius-panel: 20px;
+
+  /* One spring, used everywhere. --speed is set per animation-speed setting. */
+  --speed: 1;
+  --ease-spring: cubic-bezier(0.2, 1.22, 0.3, 1);
+  --duration: calc(420ms * var(--speed));
+  --duration-fast: calc(180ms * var(--speed));
+}
+
+[data-motion="gentle"] {
+  --speed: 1.45;
+}
+
+[data-motion="snappy"] {
+  --speed: 0.72;
+}
+
+[data-motion="reduced"] {
+  --speed: 0.001;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --speed: 0.001;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid rgba(111, 168, 255, 0.7);
+  outline-offset: 2px;
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="dark" />
+    <title>Lintel settings</title>
+    <link rel="stylesheet" href="/src/theme.css" />
+    <link rel="stylesheet" href="/src/settings.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand"><span class="brand-mark"></span>Lintel</div>
+        <nav id="nav" aria-label="Settings sections"></nav>
+        <div class="sidebar-foot">
+          <span id="version">v0.1.0</span>
+          <span id="platform">—</span>
+        </div>
+      </aside>
+      <main class="content">
+        <header class="content-head">
+          <div>
+            <h1 id="page-title">General</h1>
+            <p id="page-sub"></p>
+          </div>
+          <button class="ghost" id="hide" type="button" title="Close this window">Close</button>
+        </header>
+        <div id="warnings" class="warnings"></div>
+        <div id="sections" class="sections"></div>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" hidden></div>
+    <script type="module" src="/src/settings.ts"></script>
+  </body>
+</html>

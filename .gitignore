@@ -1,0 +1,10 @@
+node_modules/
+dist/
+src-tauri/target/
+# app icons are generated from scripts/gen-icons.mjs (bun install runs it)
+src-tauri/icons/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
