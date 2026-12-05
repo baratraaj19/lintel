@@ -15,6 +15,11 @@
 //! the session (which is thread-affine on Windows), samples about once a second
 //! and applies transport commands the UI sends. Nothing here polls while the
 //! module is off.
+//!
+//! A Windows sample is a handful of WinRT calls. A macOS sample is a read of the
+//! small file a long-lived AppleScript keeps rewriting: `osascript` is started
+//! once per module run and stays up, because creating a process a second (plus a
+//! `pgrep` to find the player, before this) is a lot of work for a progress bar.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -489,7 +494,10 @@ mod windows_backend {
 
 #[cfg(target_os = "macos")]
 mod macos_backend {
-    use std::process::Command as Process;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::{Child, Command as Process, Stdio};
+    use std::time::{Duration, Instant};
 
     use anyhow::{anyhow, Result};
 
@@ -497,145 +505,262 @@ mod macos_backend {
 
     /// The two players that answer AppleScript. Everything else on a Mac is
     /// behind the private MediaRemote framework.
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Player {
-        Spotify,
-        Music,
+    const SPOTIFY: &str = "Spotify";
+    const MUSIC: &str = "Music";
+
+    /// One long-lived AppleScript. Every second it asks whichever player is
+    /// running for its track, writes one record to a file and sleeps again; the
+    /// Rust side only reads that file, so a sample costs no process at all.
+    /// AppleScript cannot print mid-script, which is why the handover is a file
+    /// rather than stdout.
+    ///
+    /// A record is `source \t state \t title \t artist \t album \t duration \t
+    /// position`, or `none` when neither player has a track.
+    const SCRIPT: &str = r#"
+set outPath to "{path}"
+repeat
+  set rec to "none"
+  try
+    if application "Spotify" is running then
+      tell application "Spotify"
+        set stateText to (player state as text)
+        if stateText is not "stopped" then
+          set rec to "Spotify" & tab & stateText & tab & (name of current track) & tab & (artist of current track) & tab & (album of current track) & tab & (duration of current track) & tab & (player position)
+        end if
+      end tell
+    end if
+  end try
+  if rec is "none" then
+    try
+      if application "Music" is running then
+        tell application "Music"
+          set stateText to (player state as text)
+          if stateText is not "stopped" then
+            set rec to "Music" & tab & stateText & tab & (name of current track) & tab & (artist of current track) & tab & (album of current track) & tab & (duration of current track) & tab & (player position)
+          end if
+        end tell
+      end if
+    end try
+  end if
+  try
+    set handle to open for access (POSIX file outPath) with write permission
+    set eof handle to 0
+    write rec to handle
+    close access handle
+  end try
+  delay 1
+end repeat
+"#;
+
+    /// A number from the record, in milliseconds.
+    fn millis(value: &str, unit_ms: f64) -> i64 {
+        (value.trim().parse::<f64>().unwrap_or(0.0) * unit_ms).round() as i64
     }
 
-    impl Player {
-        fn id(self) -> &'static str {
-            match self {
-                Self::Spotify => "Spotify",
-                Self::Music => "Music",
-            }
-        }
-
-        fn label(self) -> &'static str {
-            self.id()
-        }
-
-        fn is_running(self) -> bool {
-            Process::new("pgrep")
-                .args(["-x", self.id()])
-                .output()
-                .map(|output| output.status.success())
-                .unwrap_or(false)
-        }
-
-        /// Spotify reports the track length in milliseconds and the position in
-        /// seconds; Music reports both in seconds.
-        fn unit_ms(self) -> f64 {
-            match self {
-                Self::Spotify => 1.0,
-                Self::Music => 1000.0,
-            }
-        }
-
-        fn script(self) -> String {
-            format!(
-                concat!(
-                    "tell application \"{app}\"\n",
-                    "set stateText to (player state as text)\n",
-                    "set trackName to (name of current track)\n",
-                    "set trackArtist to (artist of current track)\n",
-                    "set trackAlbum to (album of current track)\n",
-                    "set trackLength to (duration of current track)\n",
-                    "set trackPosition to (player position)\n",
-                    "end tell\n",
-                    "return stateText & tab & trackName & tab & trackArtist & tab & trackAlbum ",
-                    "& tab & trackLength & tab & trackPosition"
-                ),
-                app = self.id()
-            )
-        }
-    }
-
-    fn osascript(lines: &[String]) -> Option<String> {
-        let mut command = Process::new("osascript");
-        for line in lines {
-            command.arg("-e").arg(line);
-        }
-        let output = command.output().ok()?;
-        if !output.status.success() {
+    /// One watcher record as a state. `None` means the file was caught
+    /// mid-write, in which case the caller keeps the previous sample.
+    fn parse(record: &str) -> Option<NowPlaying> {
+        let record = record.trim();
+        if record.is_empty() {
             return None;
         }
-        Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
-    }
-
-    /// Split what the script printed and fill in `NowPlaying`.
-    fn parse(player: Player, output: &str) -> NowPlaying {
-        let fields: Vec<&str> = output.split('\t').collect();
-        if fields.len() < 6 {
-            return NowPlaying::default();
+        if record == "none" {
+            return Some(NowPlaying::default());
         }
-        let seconds = |value: &str| value.trim().parse::<f64>().unwrap_or(0.0);
-        let duration = (seconds(fields[4]) * player.unit_ms()).round() as i64;
-        let position = (seconds(fields[5]) * 1000.0).round() as i64;
-        let title = fields[1].trim().to_string();
-        NowPlaying {
+        let fields: Vec<&str> = record.split('\t').collect();
+        if fields.len() < 7 {
+            return None;
+        }
+        let source = fields[0].trim();
+        // Spotify reports the track length in milliseconds and the position in
+        // seconds; Music reports both in seconds.
+        let duration_unit = if source == SPOTIFY { 1.0 } else { 1000.0 };
+        let duration = millis(fields[5], duration_unit).max(0);
+        let position = millis(fields[6], 1000.0).clamp(0, duration);
+        let title = fields[2].trim().to_string();
+        Some(NowPlaying {
             available: !title.is_empty(),
-            source: player.label().to_string(),
+            source: source.to_string(),
             title,
-            artist: fields[2].trim().to_string(),
-            album: fields[3].trim().to_string(),
-            playing: fields[0].trim().eq_ignore_ascii_case("playing"),
-            position_ms: position.clamp(0, duration.max(0)),
-            duration_ms: duration.max(0),
+            artist: fields[3].trim().to_string(),
+            album: fields[4].trim().to_string(),
+            playing: fields[1].trim().eq_ignore_ascii_case("playing"),
+            position_ms: position,
+            duration_ms: duration,
             can_toggle: true,
             can_next: true,
             can_previous: true,
+        })
+    }
+
+    /// The one `osascript` process, restarted only if it dies.
+    struct Watcher {
+        child: Option<Child>,
+        path: PathBuf,
+        spawned: Option<Instant>,
+    }
+
+    impl Watcher {
+        fn new() -> Self {
+            // Per process, so two runs cannot read each other's records.
+            let path =
+                std::env::temp_dir().join(format!("lintel-now-playing-{}.tsv", std::process::id()));
+            Self {
+                child: None,
+                path,
+                spawned: None,
+            }
+        }
+
+        /// Whether the watcher is still running, forgetting it if it is not.
+        fn alive(&mut self) -> bool {
+            if let Some(child) = self.child.as_mut() {
+                match child.try_wait() {
+                    Ok(None) => return true,
+                    Ok(Some(status)) => log::warn!("the now-playing watcher exited: {status}"),
+                    Err(err) => log::warn!("the now-playing watcher cannot be checked: {err}"),
+                }
+                self.child = None;
+            }
+            false
+        }
+
+        fn ensure(&mut self) {
+            if self.alive() {
+                return;
+            }
+            // A script that dies straight away would otherwise be respawned on
+            // every sample, which is the cost this design exists to avoid.
+            if let Some(spawned) = self.spawned {
+                if spawned.elapsed() < Duration::from_secs(10) {
+                    return;
+                }
+            }
+            self.spawned = Some(Instant::now());
+            let script = SCRIPT.replace("{path}", &self.path.to_string_lossy());
+            match Process::new("osascript")
+                .args(["-e", &script])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                Ok(child) => self.child = Some(child),
+                Err(err) => log::warn!("osascript could not be started: {err}"),
+            }
         }
     }
 
     pub(super) struct MacBackend {
-        player: Option<Player>,
+        watcher: Watcher,
+        last: NowPlaying,
+        warned: bool,
     }
 
     impl MacBackend {
         pub(super) fn new() -> Self {
-            Self { player: None }
-        }
-
-        fn current(&mut self) -> Option<Player> {
-            if let Some(player) = self.player {
-                if player.is_running() {
-                    return Some(player);
-                }
-                self.player = None;
+            Self {
+                watcher: Watcher::new(),
+                last: NowPlaying::default(),
+                warned: false,
             }
-            let found = [Player::Spotify, Player::Music]
-                .into_iter()
-                .find(|player| player.is_running())?;
-            self.player = Some(found);
-            Some(found)
         }
     }
 
     impl Backend for MacBackend {
         fn sample(&mut self) -> NowPlaying {
-            let Some(player) = self.current() else {
-                return NowPlaying::default();
-            };
-            match osascript(&[player.script()]) {
-                Some(output) => parse(player, &output),
-                None => NowPlaying::default(),
+            self.watcher.ensure();
+            if self.watcher.child.is_none() {
+                self.last = NowPlaying::default();
+                return self.last.clone();
             }
+            match fs::read_to_string(&self.watcher.path) {
+                Ok(record) => {
+                    // A partial record leaves the previous sample in place.
+                    if let Some(now) = parse(&record) {
+                        self.last = now;
+                    }
+                }
+                Err(err) => {
+                    if !self.warned {
+                        self.warned = true;
+                        log::debug!("the now-playing watcher has not written yet: {err}");
+                    }
+                }
+            }
+            self.last.clone()
         }
 
         fn control(&mut self, command: Command) -> Result<()> {
-            let player = self
-                .current()
-                .ok_or_else(|| anyhow!("neither Music nor Spotify is running"))?;
+            // One `osascript` per click, not per sample, is fine.
+            let player = match self.last.source.as_str() {
+                SPOTIFY => SPOTIFY,
+                MUSIC => MUSIC,
+                _ => return Err(anyhow!("no app is playing media")),
+            };
             let verb = match command {
                 Command::Toggle => "playpause",
                 Command::Next => "next track",
                 Command::Previous => "previous track",
             };
-            let script = format!("tell application \"{}\" to {verb}", player.id());
-            osascript(&[script])
-                .map(|_| ())
-                .ok_or_else(|| anyhow!("AppleScript could not reach {}", player.label()))
+            let script = format!("tell application \"{player}\" to {verb}");
+            let output = Process::new("osascript")
+                .args(["-e", &script])
+                .output()
+                .map_err(|err| anyhow!("osascript could not run: {err}"))?;
+            if output.status.success() {
+                Ok(())
+            } else {
+                Err(anyhow!(
+                    "AppleScript could not reach {player}: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ))
+            }
+        }
+    }
+
+    /// Stopping the module drops the backend, which is where the watcher dies.
+    impl Drop for MacBackend {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.watcher.child.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            let _ = fs::remove_file(&self.watcher.path);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_spotify_record_keeps_each_unit() {
+            let record =
+                "Spotify\tplaying\tAlright\tKendrick Lamar\tTo Pimp a Butterfly\t219000\t61.5";
+            let now = parse(record).expect("a full record parses");
+            assert_eq!(now.source, "Spotify");
+            assert_eq!(now.title, "Alright");
+            assert_eq!(now.artist, "Kendrick Lamar");
+            assert!(now.playing);
+            assert_eq!(now.duration_ms, 219_000);
+            assert_eq!(now.position_ms, 61_500);
+        }
+
+        #[test]
+        fn a_music_record_is_in_seconds() {
+            let record = "Music\tpaused\tMint\tKaty Perry\tSingle\t219\t12.25";
+            let now = parse(record).expect("a full record parses");
+            assert_eq!(now.duration_ms, 219_000);
+            assert_eq!(now.position_ms, 12_250);
+            assert!(!now.playing);
+        }
+
+        #[test]
+        fn silence_and_partial_records() {
+            assert!(!parse("none").expect("none is a state").available);
+            assert!(parse("").is_none());
+            assert!(parse("Music\tplaying\tOnly three fields").is_none());
         }
     }
 }
