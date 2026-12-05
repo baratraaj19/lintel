@@ -682,6 +682,10 @@ document.getElementById("quit")?.addEventListener("click", () => {
 // Boot
 // ---------------------------------------------------------------------------
 
+for (const icon of document.querySelectorAll<HTMLElement>(".foot-icon")) {
+  icon.innerHTML = svg(icon.dataset.icon ?? "beam");
+}
+
 window.setInterval(() => {
   const now = formatTime(new Date());
   shellClock.textContent = now;
