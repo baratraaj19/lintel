@@ -157,7 +157,6 @@ impl Default for MediaModule {
 fn run(commands: Receiver<Command>, state: Arc<Mutex<NowPlaying>>, running: Arc<AtomicBool>) {
     let mut backend = Platform::new();
     let mut tick: u32 = 0;
-    let mut latest = NowPlaying::default();
 
     while running.load(Ordering::Relaxed) {
         loop {
@@ -175,10 +174,10 @@ fn run(commands: Receiver<Command>, state: Arc<Mutex<NowPlaying>>, running: Arc<
         }
 
         if tick == 0 {
-            latest = backend.sample();
+            let latest = backend.sample();
             if let Ok(mut guard) = state.lock() {
                 if *guard != latest {
-                    *guard = latest.clone();
+                    *guard = latest;
                 }
             }
         }
