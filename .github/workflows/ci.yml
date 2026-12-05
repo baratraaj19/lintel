@@ -6,14 +6,23 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Cancel superseded runs on pull requests only. On main, a second push used to
+# cancel the previous run while its still-queued jobs had not been handed a
+# runner yet, which is how the macOS leg kept disappearing before it started and
+# turned the whole run red for nothing. The macOS target is checked by
+# `macos.yml`, so a red run here is always one of these three checks failing.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   frontend:
     name: Frontend typecheck and build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -29,6 +38,7 @@ jobs:
   format:
     name: cargo fmt
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install rustfmt
@@ -36,15 +46,10 @@ jobs:
       - name: Check formatting
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
 
-  rust:
-    name: cargo clippy + test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # The two targets Lintel ships for. macOS is here because its platform
-        # code is cfg-gated and never compiled anywhere else.
-        os: [windows-latest, macos-latest]
+  windows:
+    name: cargo clippy + test (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
