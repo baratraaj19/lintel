@@ -11,23 +11,24 @@
     <main id="notch" data-size="idle" data-motion="normal">
       <div class="shell" id="shell">
         <span class="idle-mark" aria-hidden="true"><i class="idle-dot"></i><i class="idle-line"></i></span>
-        <span class="brand" aria-hidden="true"><i class="brand-mark"></i>Lintel</span>
         <section class="live" id="live" aria-live="polite" aria-label="Live activity"></section>
         <span class="shell-clock" id="shell-clock"></span>
       </div>
 
       <section class="panel" id="panel" aria-label="Lintel panel">
         <header class="panel-head">
-          <nav class="tabs" id="tabs" role="tablist" aria-label="Panel sections"></nav>
-          <div class="panel-tools">
-            <button class="ghost" id="pause" type="button" title="Pause all features">Pause</button>
-            <button class="ghost" id="open-settings" type="button" title="Open settings">Settings</button>
-          </div>
+          <span class="brand"><i class="brand-mark"></i>Lintel</span>
+          <nav class="tabbar" id="tabs" role="tablist" aria-label="Panel sections"></nav>
+          <span class="panel-clock" id="panel-clock"></span>
         </header>
         <div class="panel-body" id="panel-body"></div>
         <footer class="panel-foot">
-          <span id="panel-status">Lintel</span>
-          <span class="hint">Esc closes · hover or scroll opens</span>
+          <button class="foot-button" id="open-settings" type="button">
+            <span class="foot-icon" data-icon="settings"></span>Settings
+          </button>
+          <button class="foot-button" id="quit" type="button">
+            <span class="foot-icon" data-icon="power"></span>Quit
+          </button>
         </footer>
       </section>
     </main>

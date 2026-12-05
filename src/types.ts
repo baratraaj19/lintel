@@ -31,6 +31,21 @@ export interface Activity {
   joinUrl: string | null;
 }
 
+/** `states.media` from the Rust media module. */
+export interface MediaState {
+  available: boolean;
+  source: string;
+  title: string;
+  artist: string;
+  album: string;
+  playing: boolean;
+  positionMs: number;
+  durationMs: number;
+  canToggle: boolean;
+  canNext: boolean;
+  canPrevious: boolean;
+}
+
 export interface ModuleDescriptor {
   id: string;
   key: string;
@@ -97,6 +112,8 @@ export interface Snapshot {
   activities: Activity[];
   visible: Activity[];
   modules: ModuleDescriptor[];
+  /** Every running module's own state, keyed by module key. */
+  states: Record<string, MediaState>;
   settings: AppSettings;
   platform: PlatformSummary;
   notch: NotchInfo;

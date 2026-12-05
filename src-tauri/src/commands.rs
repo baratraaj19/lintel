@@ -114,8 +114,9 @@ pub fn lintel_dispatch(
     }
 }
 
-/// Scroll on the pill. With music live this changes the volume (step 2); for now
-/// it only exists so the gesture is wired and tested end to end.
+/// Scroll on the pill. Reserved for the volume gesture (Windows can do it per
+/// app; macOS cannot without a driver); for now it only logs, so the gesture is
+/// wired end to end and does not pretend to do something it cannot.
 #[tauri::command]
 pub fn lintel_scroll(app: AppHandle, delta: f64) {
     if delta.abs() < f64::EPSILON {

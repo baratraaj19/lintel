@@ -30,6 +30,11 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
 objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSResponder", "NSScreen", "NSApplication"] }
 
+[target.'cfg(target_os = "windows")'.dependencies]
+# System media transport controls: the same now-playing session every Windows
+# media app publishes, so the media module needs no per-app integration.
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Media", "Media_Control"] }
+
 [profile.release]
 codegen-units = 1
 lto = "thin"

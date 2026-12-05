@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Activity, ModuleDescriptor, Segment, Snapshot } from "./types";
+import type { Activity, MediaState, ModuleDescriptor, Segment, Snapshot } from "./types";
 
 const notch = must<HTMLElement>("notch");
 const shell = must<HTMLElement>("shell");
@@ -8,8 +8,8 @@ const live = must<HTMLElement>("live");
 const panel = must<HTMLElement>("panel");
 const tabsHost = must<HTMLElement>("tabs");
 const body = must<HTMLElement>("panel-body");
-const status = must<HTMLElement>("panel-status");
 const shellClock = must<HTMLElement>("shell-clock");
+const panelClock = must<HTMLElement>("panel-clock");
 
 let snapshot: Snapshot | null = null;
 let activeTab = "home";
@@ -29,6 +29,7 @@ function must<T extends HTMLElement>(id: string): T {
 // ---------------------------------------------------------------------------
 
 const GLYPHS: Record<string, string> = {
+  home: '<path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10.5V19h11v-8.5"/>',
   music:
     '<path d="M9 17V6l8-2v11"/><circle cx="7" cy="17" r="2.2"/><circle cx="15" cy="16" r="2.2"/>',
   waveform: '<path d="M4 12h2M9 8v8M14 5v14M19 10v4"/>',
@@ -48,12 +49,45 @@ const GLYPHS: Record<string, string> = {
   level: '<path d="M4 18V9M9 18V5M14 18v-6M19 18V7"/>',
   percent: '<path d="M6 18L18 6"/><circle cx="7.5" cy="7.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/>',
   beam: '<path d="M4 8h16"/><path d="M6 8v11M18 8v11"/>',
+  box: '<path d="M4 8.5 12 5l8 3.5v7L12 19l-8-3.5z"/><path d="M4 8.5 12 12l8-3.5M12 12v7"/>',
+  sliders: '<path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/>',
+  settings:
+    '<circle cx="12" cy="12" r="2.6"/><path d="M12 4v2.2M12 17.8V20M4.9 8l1.9 1.1M17.2 14.9 19.1 16M4.9 16l1.9-1.1M17.2 9.1 19.1 8"/>',
+  power: '<path d="M12 4v7"/><path d="M7.5 7a6.5 6.5 0 1 0 9 0"/>',
+  play: '<path d="M8 5.5 18 12 8 18.5z" fill="currentColor" stroke="none"/>',
+  pause:
+    '<rect x="7" y="5.5" width="3.4" height="13" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.6" y="5.5" width="3.4" height="13" rx="1.2" fill="currentColor" stroke="none"/>',
+  previous: '<path d="M7 5.5v13"/><path d="M18.5 5.5 9 12l9.5 6.5z" fill="currentColor" stroke="none"/>',
+  next: '<path d="M17 5.5v13"/><path d="M5.5 5.5 15 12l-9.5 6.5z" fill="currentColor" stroke="none"/>',
+  chevron: '<path d="M9.5 5.5 16 12l-6.5 6.5"/>',
+  dot: '<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>',
 };
 
-function glyph(name: string): string {
-  const body = GLYPHS[name] ?? GLYPHS.beam;
-  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${body}</svg>`;
+function svg(name: string): string {
+  const paths = GLYPHS[name] ?? GLYPHS.beam;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths}</svg>`;
 }
+
+const TAB_ICONS: Record<string, string> = {
+  home: "home",
+  media: "music",
+  agents: "agent",
+  tools: "sliders",
+  shelf: "box",
+};
+
+const MODULE_ICONS: Record<string, string> = {
+  media: "music",
+  agents: "agent",
+  timers: "timer",
+  downloads: "download",
+  shelf: "box",
+  calendar: "calendar",
+  clipboard: "message",
+  scratchpad: "beam",
+  toggles: "power",
+  system: "level",
+};
 
 // ---------------------------------------------------------------------------
 // Small DOM helpers
@@ -82,6 +116,18 @@ function formatDate(date: Date): string {
   });
 }
 
+/** The same `m:ss` the Rust side puts on the pill. */
+function formatClock(milliseconds: number): string {
+  const total = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const ss = String(seconds).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${ss}`
+    : `${minutes}:${ss}`;
+}
+
 // ---------------------------------------------------------------------------
 // Live activity rendering
 // ---------------------------------------------------------------------------
@@ -91,7 +137,7 @@ function segmentView(segment: Segment): HTMLElement {
   wrap.dataset.accent = segment.accent;
 
   const icon = element("span", "seg-icon");
-  icon.innerHTML = glyph(segment.icon);
+  icon.innerHTML = svg(segment.icon);
   wrap.append(icon);
 
   const copy = element("span", "seg-copy");
@@ -151,7 +197,7 @@ function renderLive(snap: Snapshot): void {
 }
 
 // ---------------------------------------------------------------------------
-// Panel rendering
+// Panel building blocks
 // ---------------------------------------------------------------------------
 
 function badge(text: string, state: string): HTMLElement {
@@ -160,32 +206,79 @@ function badge(text: string, state: string): HTMLElement {
   return node;
 }
 
-function moduleCard(module: ModuleDescriptor): HTMLElement {
-  const card = element("div", "card");
-  const head = element("div", "card-head");
-  head.append(element("h3", undefined, module.name));
-
-  if (!module.implemented) {
-    head.append(badge(module.arrives ?? "Planned", "soon"));
-  } else if (module.enabled) {
-    head.append(badge(module.running ? "Running" : "On", module.running ? "running" : "off"));
-  } else {
-    head.append(badge("Off", "off"));
-  }
-  card.append(head);
-  card.append(element("p", undefined, module.description));
-
-  if (!module.implemented && module.arrives) {
-    const note = element(
-      "p",
-      "muted",
-      `Not built yet — arrives in ${module.arrives}. Nothing is running and no permission is requested.`,
-    );
-    note.style.marginTop = "8px";
-    card.append(note);
-  }
-  return card;
+function section(title: string, trailing?: HTMLElement): HTMLElement {
+  const node = element("div", "section");
+  node.append(element("span", undefined, title));
+  if (trailing) node.append(trailing);
+  return node;
 }
+
+function card(...children: HTMLElement[]): HTMLElement {
+  const node = element("div", "card");
+  node.append(...children);
+  return node;
+}
+
+function chevron(): HTMLElement {
+  const node = element("span", "chevron");
+  node.innerHTML = svg("chevron");
+  return node;
+}
+
+interface RowOptions {
+  icon: string;
+  title: string;
+  sub?: string;
+  accent?: string;
+  trailing?: HTMLElement;
+  onClick?: () => void;
+}
+
+function row(options: RowOptions): HTMLElement {
+  const node = options.onClick
+    ? element("button", "row")
+    : element("div", "row");
+  if (node instanceof HTMLButtonElement) {
+    node.type = "button";
+  }
+  if (options.onClick) {
+    node.dataset.interactive = "true";
+    node.addEventListener("click", options.onClick);
+  }
+
+  const icon = element("span", "row-icon");
+  icon.dataset.accent = options.accent ?? "neutral";
+  icon.innerHTML = svg(options.icon);
+  node.append(icon);
+
+  const copy = element("div", "row-copy");
+  copy.append(element("div", "row-title", options.title));
+  if (options.sub) copy.append(element("div", "row-sub", options.sub));
+  node.append(copy);
+
+  if (options.trailing) node.append(options.trailing);
+  return node;
+}
+
+function moduleRow(module: ModuleDescriptor): HTMLElement {
+  const state = !module.implemented
+    ? badge(module.arrives ?? "Planned", "soon")
+    : !module.enabled
+      ? badge("Off", "off")
+      : badge(module.running ? "Running" : "On", module.running ? "running" : "off");
+  const accent = module.running ? "green" : module.enabled ? "blue" : "neutral";
+  return row({
+    icon: MODULE_ICONS[module.key] ?? "beam",
+    title: module.name,
+    sub: module.description,
+    accent,
+    trailing: state,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Home
+// ---------------------------------------------------------------------------
 
 function homeView(snap: Snapshot): DocumentFragment {
   const fragment = document.createDocumentFragment();
@@ -212,81 +305,216 @@ function homeView(snap: Snapshot): DocumentFragment {
   hero.append(meta);
   fragment.append(hero);
 
-  const activityCard = element("div", "card");
-  const activityHead = element("div", "card-head");
-  activityHead.append(element("h3", undefined, "Live activity"));
-  activityHead.append(
-    badge(
-      snap.paused ? "Paused" : `${snap.activities.length} active`,
-      snap.paused ? "off" : snap.activities.length > 0 ? "running" : "off",
+  fragment.append(
+    section(
+      "Live activity",
+      badge(
+        snap.paused ? "Paused" : `${snap.activities.length} active`,
+        snap.paused || snap.activities.length === 0 ? "off" : "running",
+      ),
     ),
   );
-  activityCard.append(activityHead);
 
+  const activityRows: HTMLElement[] = [];
   if (snap.activities.length === 0) {
-    activityCard.append(
-      element(
-        "p",
-        undefined,
-        snap.paused
-          ? "Everything is paused from the tray menu. Turn it back on there or in Settings."
-          : "Nothing live right now. Media, timers, downloads and agents will appear here as they happen.",
-      ),
+    const note = element(
+      "p",
+      "card-note",
+      snap.paused
+        ? "Everything is paused from the tray menu. Turn it back on there or in Settings."
+        : "Nothing live right now. Media, timers, downloads and agents appear here as they happen.",
     );
+    fragment.append(card(note));
   } else {
-    snap.activities.forEach((activity, index) => {
-      const row = element("div", "activity-row");
-      row.append(element("span", "activity-rank", String(index + 1)));
-      const kind = element("span", "activity-kind", activity.left.text);
+    for (const activity of snap.activities) {
       const detail = [activity.left.meta, activity.right.text]
         .filter((part): part is string => Boolean(part))
         .join(" · ");
-      if (detail) kind.append(element("small", undefined, detail));
-      row.append(kind);
-      row.dataset.accent = activity.left.accent;
-      activityCard.append(row);
-    });
+      activityRows.push(
+        row({
+          icon: activity.left.icon,
+          title: activity.left.text,
+          sub: detail || undefined,
+          accent: activity.left.accent === "neutral" ? "blue" : activity.left.accent,
+        }),
+      );
+    }
+    fragment.append(card(...activityRows));
   }
-  fragment.append(activityCard);
 
   const enabled = snap.modules.filter((module) => module.enabled);
-  const moduleCardElement = element("div", "card");
-  const moduleHead = element("div", "card-head");
-  moduleHead.append(element("h3", undefined, "Modules"));
-  moduleHead.append(badge(`${enabled.length} of ${snap.modules.length} on`, "off"));
-  moduleCardElement.append(moduleHead);
-  moduleCardElement.append(
-    element(
-      "p",
-      undefined,
-      enabled.length === 0
-        ? "No module is on. Enable them on their own page in Settings. A module that is off uses no CPU and asks for no permission."
-        : enabled.map((module) => module.name).join(" · "),
+  fragment.append(
+    section("Modules", badge(`${enabled.length} of ${snap.modules.length} on`, "off")),
+  );
+  fragment.append(
+    card(
+      row({
+        icon: snap.paused ? "play" : "pause",
+        title: snap.paused ? "Resume everything" : "Pause everything",
+        sub: snap.paused
+          ? "Start the modules again"
+          : "Stop every module; nothing runs while paused",
+        accent: snap.paused ? "green" : "neutral",
+        trailing: chevron(),
+        onClick: () => {
+          void invoke("lintel_set_paused", { paused: !snap.paused }).catch(() => undefined);
+        },
+      }),
+      row({
+        icon: "beam",
+        title: "Registration",
+        sub: `${snap.settings.general.shortcut} toggles the panel · drawn on ${snap.windowCount} ${
+          snap.windowCount === 1 ? "screen" : "screens"
+        }`,
+      }),
     ),
   );
-  fragment.append(moduleCardElement);
-
-  const shortcutCard = element("div", "card");
-  const shortcutHead = element("div", "card-head");
-  shortcutHead.append(element("h3", undefined, "Shortcut and screens"));
-  shortcutCard.append(shortcutHead);
-  shortcutCard.append(
-    element(
-      "p",
-      undefined,
-      `${snap.settings.general.shortcut} toggles this panel · notch drawn on ${snap.windowCount} ${
-        snap.windowCount === 1 ? "screen" : "screens"
-      }`,
-    ),
-  );
-  fragment.append(shortcutCard);
 
   return fragment;
 }
 
+// ---------------------------------------------------------------------------
+// Media
+// ---------------------------------------------------------------------------
+
+function transportButton(
+  icon: string,
+  label: string,
+  action: string,
+  enabled: boolean,
+  primary = false,
+): HTMLButtonElement {
+  const button = element("button", primary ? "primary" : undefined);
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.disabled = !enabled;
+  button.innerHTML = svg(icon);
+  button.addEventListener("click", () => {
+    void invoke("lintel_dispatch", { module: "media", action, payload: {} }).catch(
+      () => undefined,
+    );
+  });
+  return button;
+}
+
+function nowPlaying(media: MediaState): HTMLElement {
+  const head = element("div", "now-head");
+
+  const artwork = element("div", "artwork");
+  artwork.innerHTML = svg("music");
+  head.append(artwork);
+
+  const copy = element("div", "now-copy");
+  copy.append(element("div", "now-title", media.title || "Unknown track"));
+  const sub = [media.artist, media.album].filter(Boolean).join(" · ") || media.source;
+  copy.append(element("div", "now-sub", sub));
+  head.append(copy);
+
+  const node = card(head);
+
+  if (media.durationMs > 0) {
+    const track = element("div", "now-track");
+    const progress = element("div", "progress");
+    const fill = element("i");
+    fill.style.width = `${Math.round((media.positionMs / media.durationMs) * 100)}%`;
+    progress.append(fill);
+    track.append(progress);
+
+    const times = element("div", "times");
+    times.append(element("span", undefined, formatClock(media.positionMs)));
+    times.append(
+      element("span", undefined, `-${formatClock(media.durationMs - media.positionMs)}`),
+    );
+    track.append(times);
+    node.append(track);
+  }
+
+  const transport = element("div", "transport");
+  transport.append(
+    transportButton("previous", "Previous track", "previous", media.canPrevious),
+    transportButton(
+      media.playing ? "pause" : "play",
+      media.playing ? "Pause" : "Play",
+      "toggle",
+      media.canToggle,
+      true,
+    ),
+    transportButton("next", "Next track", "next", media.canNext),
+  );
+  node.append(transport);
+  return node;
+}
+
+function mediaView(snap: Snapshot): DocumentFragment {
+  const fragment = document.createDocumentFragment();
+  const media = snap.states.media;
+  const playing = Boolean(media && media.available);
+
+  fragment.append(
+    section("Now playing", playing ? badge(media?.source ?? "", "running") : undefined),
+  );
+
+  if (playing && media) {
+    fragment.append(nowPlaying(media));
+  } else {
+    fragment.append(
+      card(
+        element(
+          "p",
+          "card-note",
+          "Nothing is playing. Start a track in any player and it shows up here; Windows reports every app that publishes a media session, macOS reports Music and Spotify.",
+        ),
+      ),
+    );
+  }
+
+  const module = snap.modules.find((candidate) => candidate.key === "media");
+  if (module) {
+    fragment.append(section("Module"));
+    fragment.append(card(moduleRow(module)));
+  }
+  return fragment;
+}
+
+// ---------------------------------------------------------------------------
+// Everything else: the module list for the tab
+// ---------------------------------------------------------------------------
+
 function tabModules(snap: Snapshot, tab: string): ModuleDescriptor[] {
   return snap.modules.filter((module) => module.tab === tab);
 }
+
+function modulesView(snap: Snapshot, tab: string): DocumentFragment {
+  const fragment = document.createDocumentFragment();
+  const modules = tabModules(snap, tab);
+  const label = snap.tabs.find((candidate) => candidate.id === tab)?.label ?? "Modules";
+
+  fragment.append(section(label));
+  if (modules.length === 0) {
+    fragment.append(card(element("p", "card-note", "Nothing lives in this tab yet.")));
+    return fragment;
+  }
+  fragment.append(card(...modules.map(moduleRow)));
+
+  const pending = modules.filter((module) => !module.implemented);
+  if (pending.length > 0) {
+    fragment.append(
+      card(
+        element(
+          "p",
+          "card-note",
+          "Modules marked with a step are not built yet. Nothing runs and no permission is requested for them.",
+        ),
+      ),
+    );
+  }
+  return fragment;
+}
+
+// ---------------------------------------------------------------------------
+// Panel
+// ---------------------------------------------------------------------------
 
 function renderPanel(snap: Snapshot): void {
   const key = [
@@ -299,52 +527,47 @@ function renderPanel(snap: Snapshot): void {
     snap.modules.map((module) => `${module.key}:${module.enabled}:${module.running}`).join(","),
     snap.windowCount,
     snap.settings.general.shortcut,
+    JSON.stringify(snap.states),
   ].join("|");
   if (key === lastPanelKey) return;
   lastPanelKey = key;
 
+  const scroll = body.scrollTop;
   body.replaceChildren();
   if (activeTab === "home") {
     body.append(homeView(snap));
+  } else if (activeTab === "media") {
+    body.append(mediaView(snap));
   } else {
-    const modules = tabModules(snap, activeTab);
-    if (modules.length === 0) {
-      body.append(element("div", "empty", "Nothing lives in this tab yet."));
-    } else {
-      for (const module of modules) body.append(moduleCard(module));
-    }
+    body.append(modulesView(snap, activeTab));
   }
-
-  status.textContent = snap.paused
-    ? "Paused — no module is running"
-    : `Notch on ${snap.windowCount} ${snap.windowCount === 1 ? "screen" : "screens"} · ${
-        snap.platform.hasHardwareNotch ? "hardware notch" : "simulated notch"
-      }`;
+  body.scrollTop = scroll;
 }
 
 function renderTabs(snap: Snapshot): void {
-  if (tabsHost.childElementCount === snap.tabs.length) {
-    for (const [index, tab] of snap.tabs.entries()) {
-      const button = tabsHost.children[index] as HTMLButtonElement;
-      button.setAttribute("aria-selected", String(tab.id === activeTab));
+  if (tabsHost.childElementCount !== snap.tabs.length) {
+    tabsHost.replaceChildren();
+    for (const tab of snap.tabs) {
+      const button = element("button", "tab");
+      button.type = "button";
+      button.setAttribute("role", "tab");
+      button.title = tab.label;
+      button.setAttribute("aria-label", tab.label);
+      button.innerHTML = svg(TAB_ICONS[tab.id] ?? "beam");
+      button.addEventListener("click", () => {
+        activeTab = tab.id;
+        lastPanelKey = "";
+        if (snapshot) {
+          renderTabs(snapshot);
+          renderPanel(snapshot);
+        }
+      });
+      tabsHost.append(button);
     }
-    return;
   }
-  tabsHost.replaceChildren();
-  for (const tab of snap.tabs) {
-    const button = element("button", "tab", tab.label);
-    button.type = "button";
-    button.setAttribute("role", "tab");
+  for (const [index, tab] of snap.tabs.entries()) {
+    const button = tabsHost.children[index] as HTMLButtonElement;
     button.setAttribute("aria-selected", String(tab.id === activeTab));
-    button.addEventListener("click", () => {
-      activeTab = tab.id;
-      lastPanelKey = "";
-      if (snapshot) {
-        renderTabs(snapshot);
-        renderPanel(snapshot);
-      }
-    });
-    tabsHost.append(button);
   }
 }
 
@@ -359,9 +582,9 @@ function apply(snap: Snapshot): void {
   renderTabs(snap);
   renderPanel(snap);
 
-  const pause = document.getElementById("pause");
-  if (pause) pause.textContent = snap.paused ? "Resume" : "Pause";
-  shellClock.textContent = formatTime(new Date());
+  const now = formatTime(new Date());
+  shellClock.textContent = now;
+  panelClock.textContent = now;
 }
 
 // ---------------------------------------------------------------------------
@@ -447,13 +670,12 @@ window.addEventListener("focusout", () => {
   void invoke("lintel_keyboard_focus", { enabled: false }).catch(() => undefined);
 });
 
-document.getElementById("pause")?.addEventListener("click", () => {
-  if (!snapshot) return;
-  void invoke("lintel_set_paused", { paused: !snapshot.paused }).catch(() => undefined);
-});
-
 document.getElementById("open-settings")?.addEventListener("click", () => {
   void invoke("lintel_open_settings").catch(() => undefined);
+});
+
+document.getElementById("quit")?.addEventListener("click", () => {
+  void invoke("lintel_quit").catch(() => undefined);
 });
 
 // ---------------------------------------------------------------------------
@@ -461,10 +683,11 @@ document.getElementById("open-settings")?.addEventListener("click", () => {
 // ---------------------------------------------------------------------------
 
 window.setInterval(() => {
-  const now = new Date();
-  shellClock.textContent = formatTime(now);
+  const now = formatTime(new Date());
+  shellClock.textContent = now;
+  panelClock.textContent = now;
   const homeTime = document.getElementById("home-time");
-  if (homeTime) homeTime.textContent = formatTime(now);
+  if (homeTime) homeTime.textContent = now;
 }, 1000);
 
 void listen<Snapshot>("lintel:snapshot", (event) => apply(event.payload));

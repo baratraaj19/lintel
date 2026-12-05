@@ -2,44 +2,48 @@
 :root {
   color-scheme: dark;
 
-  --notch-bg: #050507;
-  --notch-bg-soft: #0b0b0e;
-  --panel-bg: #08080a;
-  --panel-raised: #111114;
+  /* Surfaces, darkest at the notch and one step lighter per layer. */
+  --notch-bg: #000;
+  --notch-bg-soft: #232326;
+  --panel: #1a1a1c;
+  --panel-raised: #232326;
+  --card: #29292c;
+  --card-hover: #323236;
+  --card-active: #3a3a3e;
 
-  --text: #f5f2ea;
-  --muted: #8d8d97;
-  --dim: #5b5b64;
+  --text: #f2f2f4;
+  --muted: #9a9aa0;
+  --dim: #6c6c73;
 
-  --line: rgba(255, 255, 255, 0.075);
-  --line-strong: rgba(255, 255, 255, 0.16);
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
 
-  --blue: #6fa8ff;
+  --blue: #0a84ff;
   --orange: #f0a35e;
   --green: #67d391;
   --red: #ff7373;
 
   --font:
-    "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
     system-ui, sans-serif;
-  --mono: "Cascadia Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mono: "SF Mono", ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, monospace;
 
-  --radius-shell: 6px;
-  --radius-panel: 20px;
-
-  /* One spring, used everywhere. --speed is set per animation-speed setting. */
+  /* One curve and one duration, used everywhere, so nothing outruns anything
+     else while the window is being resized under it. */
   --speed: 1;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  /* The settings window still uses the older springy curve. */
   --ease-spring: cubic-bezier(0.2, 1.22, 0.3, 1);
-  --duration: calc(420ms * var(--speed));
-  --duration-fast: calc(180ms * var(--speed));
+  --duration: calc(380ms * var(--speed));
+  --duration-fast: calc(150ms * var(--speed));
 }
 
 [data-motion="gentle"] {
-  --speed: 1.45;
+  --speed: 1.4;
 }
 
 [data-motion="snappy"] {
-  --speed: 0.72;
+  --speed: 0.7;
 }
 
 [data-motion="reduced"] {
@@ -65,6 +69,6 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid rgba(111, 168, 255, 0.7);
+  outline: 2px solid rgba(10, 132, 255, 0.75);
   outline-offset: 2px;
 }

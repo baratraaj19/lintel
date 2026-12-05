@@ -5,7 +5,7 @@
 //! put on the pill. Nothing here polls on its own: a module that is stopped holds
 //! no thread, no device and no permission.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -167,9 +167,7 @@ pub trait Module: Send {
     fn start(&mut self, ctx: &ModuleContext) -> Result<()>;
     fn stop(&mut self);
 
-    /// The module's own snapshot for its panel. Nothing reads it while every
-    /// module is a placeholder; the panels start using it in step 2.
-    #[allow(dead_code)]
+    /// The module's own snapshot for its panel, serialised as-is.
     fn state(&self) -> Value {
         Value::Null
     }
@@ -297,6 +295,15 @@ impl ModuleManager {
             .iter()
             .filter(|module| self.running.contains(&module.id()))
             .filter_map(|module| module.live_activity())
+            .collect()
+    }
+
+    /// Every running module's own state, keyed by module key, for the panel.
+    pub fn states(&self) -> BTreeMap<String, Value> {
+        self.modules
+            .iter()
+            .filter(|module| self.running.contains(&module.id()))
+            .map(|module| (module.id().as_str().to_string(), module.state()))
             .collect()
     }
 

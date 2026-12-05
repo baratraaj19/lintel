@@ -6,8 +6,12 @@ Lintel turns the top-center of your screen into a live hub: a small black notch 
 to show what is happening right now, and opens into a panel with your media, coding agents,
 timers, downloads, a file shelf, calendar, clipboard, notes, quick toggles and system stats.
 
-The name, the icon and the design are original to this project. Nothing is copied from any
-existing notch app.
+The name, the icon and the code are original to this project. The panel's visual language — a
+dark rounded surface, an icon tab bar, grouped cards with hairline rows and a two-button footer —
+takes its cues from the menu-bar utilities people already use, including the open-source
+[vorssaint-utils](https://github.com/vorssaint/vorssaint-utils). That project is GPL-3.0 and
+reserves its name, icon and look as trademarks, so Lintel copies neither its source nor its
+artwork: it is built in this repository's own MIT-licensed HTML, CSS and Rust.
 
 ```
 ┌──────────────────────────┐      idle      a small black pill
@@ -21,16 +25,16 @@ existing notch app.
 └────────────────────────────────────────────────────────┘
 ```
 
-## Status: step 1 of 9 — the shell
+## Status: step 2 of 9 — the shell and media
 
-This repository is being built in the order in the brief. **Only step 1 exists so far**, and
-it is deliberately honest about that: every module is registered, listed and controllable,
-but each one reports "not built yet" until its step lands.
+This repository is being built in the order in the brief. **Steps 1 and 2 exist so far**, and it
+is deliberately honest about that: every module is registered, listed and controllable, but each
+one that has not landed yet reports "not built yet" instead of pretending.
 
 | Step | Area | State |
 | --- | --- | --- |
 | 1 | Notch window, three sizes, panel + tabs, tray, settings file, global shortcut, module framework, `--demo` | **done** |
-| 2 | Media (now playing, meter, seeking, lyrics later) | planned |
+| 2 | Media: now playing, transport controls, pill activity and progress | **done** |
 | 3 | Coding agents (`lintel scan`, watchers, notifications) | planned |
 | 4 | Timers, System | planned |
 | 5 | Downloads, Shelf | planned |
@@ -54,6 +58,29 @@ What the shell already does:
 - A global shortcut (`Ctrl+Alt+Space`, `Cmd+Option+Space`) that toggles the panel.
 - `settings.json` in the OS config directory, a settings window generated from a Rust schema
   (one page per module, General, Live activity, Permissions, About), and start-at-login.
+
+What step 2 adds:
+
+- **Media is real.** `modules/media.rs` runs one background thread while the module is on: it
+  samples the OS media session about once a second and applies transport commands at once. Off
+  means off — the thread, the session and the hand-off are gone when the module is disabled.
+- On Windows it reads `GlobalSystemMediaTransportControlsSessionManager`, the same session the
+  volume flyout and the media keys use, so Spotify, browsers, VLC and anything else that
+  publishes one all work with no per-app code. Title, artist, album, playback state, position,
+  length and which transport buttons the player actually supports all come from there.
+- On macOS it drives **Music** and **Spotify** over AppleScript, because MediaRemote is private
+  and entitlement-gated. The first track request shows macOS's Automation prompt for that player;
+  until it is allowed the panel says nothing is playing rather than guessing.
+- **Pill:** a playing track widens the notch to the live size with the title, artist and a
+  progress bar that advances with the track.
+- **Panel:** the Media tab shows a now-playing card — artwork tile, title, artist · album, a
+  seek bar with elapsed and remaining time, and previous / play-pause / next buttons that are
+  disabled when the player does not offer them.
+- **Look and motion:** the panel was rebuilt as a dark rounded surface with an icon tab bar, a
+  grouped-card body with a small uppercase section label, hairline rows and a two-button footer.
+  Every size and opacity transition now shares one curve and one duration, both layers get a GPU
+  layer, and the window sizes are cut exactly to the pill and the panel (plus a strip under the
+  panel for its shadow), so nothing is clipped or snapped mid-animation.
 
 ## Build
 
@@ -113,7 +140,7 @@ lintel uninstall-hooks     # remove the hooks Lintel added (arrives in step 8)
 | Settings window + JSON settings | yes | yes | done |
 | Live activity priority + rotation | yes | yes | done |
 | `--demo` activities | yes | yes | done |
-| Media / now playing | SMTC (`windows` crate) | MediaRemote bridge, AppleScript fallback for Music/Spotify | step 2 |
+| Media / now playing | SMTC via `GlobalSystemMediaTransportControlsSessionManager` — every app that shows in the volume flyout | Music and Spotify over AppleScript (MediaRemote is private); macOS asks for Automation on first use | done |
 | Coding agents | transcripts + `notify` | transcripts + `notify` | step 3 |
 | Timers | yes | yes | step 4 |
 | System stats | `sysinfo` | `sysinfo` | step 4 |
@@ -138,13 +165,22 @@ they are tried. The two things that matter there are the window level
 (`NSStatusWindowLevel` + 1, `objc2`) and notch detection (`NSScreen.safeAreaInsets`).
 
 Because Windows Smart App Control on that machine refuses locally compiled binaries, the checks
-that need to run code live in CI (`.github/workflows/ci.yml`), on both supported targets:
+that need to run code live in CI:
 
-| Job | What it runs |
-| --- | --- |
-| Frontend | `bun install`, `tsc --noEmit`, `vite build` |
-| Format | `cargo fmt --all --check` |
-| Rust (Windows + macOS) | `cargo clippy --all-targets -- -D warnings`, `cargo test` |
+| Workflow | Job | What it runs |
+| --- | --- | --- |
+| `ci.yml` | Frontend | `bun install`, `tsc --noEmit`, `vite build` |
+| `ci.yml` | Format | `cargo fmt --all --check` |
+| `ci.yml` | Rust (Windows) | `cargo clippy --all-targets -- -D warnings`, `cargo test` |
+| `macos.yml` | Rust (macOS) | the same, because `platform/macos.rs` is cfg-gated and never compiled on Windows |
+
+The macOS target lives in its own workflow on purpose. Its job needs an Apple Silicon runner,
+and when the account has none free GitHub cancels it while it is still queued. Inside `ci.yml`
+that cancelled job painted the whole run red while nothing was wrong with the code, so a red
+check on `main` could mean "no runner" instead of "broken build". `ci.yml` now only holds the
+checks that always get a runner, so red there is always a real failure, and `macos.yml` reports
+the macOS build on its own. `ci.yml` also stops cancelling superseded runs on `main` (it still
+does on pull requests), which is what used to drop the queued macOS job mid-run.
 
 Anything that only fails at runtime (the tray, the notch geometry, animation timings) is still
 only verifiable by running the app on a machine without Smart App Control.

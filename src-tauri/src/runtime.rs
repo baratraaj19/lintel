@@ -1,6 +1,7 @@
 //! Runtime state: window layout on every selected screen, the tick loop that
 //! pushes snapshots to the frontend, module lifecycle and the settings payload.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -68,6 +69,8 @@ pub struct Snapshot {
     pub activities: Vec<Activity>,
     pub visible: Vec<Activity>,
     pub modules: Vec<ModuleDescriptor>,
+    /// What each running module knows, keyed by module key ("media" and so on).
+    pub states: BTreeMap<String, serde_json::Value>,
     pub settings: AppSettings,
     pub platform: PlatformSummary,
     pub notch: NotchInfo,
@@ -225,8 +228,9 @@ pub fn logical_size(size: NotchSize, notch: NotchInfo) -> (f64, f64) {
         0.0
     };
     match size {
-        NotchSize::Idle => (192.0f64.max(notch_width + 56.0), 48.0),
-        NotchSize::Live => (520.0f64.max(notch_width + 300.0), 68.0),
+        NotchSize::Idle => (168.0f64.max(notch_width + 56.0), 36.0),
+        NotchSize::Live => (520.0f64.max(notch_width + 300.0), 52.0),
+        // 20px under the panel is left transparent for its drop shadow.
         NotchSize::Expanded => (700.0f64.max(notch_width + 480.0), 660.0),
     }
 }
@@ -366,7 +370,10 @@ pub fn snapshot(app: &AppHandle) -> Snapshot {
     let runtime = app.state::<Runtime>();
     let settings = settings::read(&runtime.settings).clone();
     let ui = lock(&runtime.ui).clone();
-    let modules = lock(&runtime.modules).descriptors(&settings);
+    let (modules, states) = {
+        let manager = lock(&runtime.modules);
+        (manager.descriptors(&settings), manager.states())
+    };
     let window_count = lock(&runtime.screens).len();
     let (activities, visible) = collect_activities(app);
     let platform = lock(&runtime.platform).clone();
@@ -381,6 +388,7 @@ pub fn snapshot(app: &AppHandle) -> Snapshot {
         activities,
         visible,
         modules,
+        states,
         settings,
         platform,
         notch,
