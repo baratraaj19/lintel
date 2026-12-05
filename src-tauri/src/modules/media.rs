@@ -305,23 +305,26 @@ mod windows_backend {
 
     use super::{Backend, Command, NowPlaying};
 
-    const RO_INIT_MULTITHREADED: i32 = 1;
+    const COINIT_MULTITHREADED: u32 = 0x0;
     /// Already initialised on this thread with another apartment model. Not an
     /// error: the media session works either way.
     const RPC_E_CHANGED_MODE: i32 = -2147417850;
     /// WinRT returns times in 100 ns ticks.
     const TICKS_TO_MS: i64 = 10_000;
 
-    #[link(name = "combase")]
+    // `RoInitialize` lives in combase.lib, which is not in every Windows SDK
+    // install the runners ship; `CoInitializeEx` is the same apartment
+    // initialisation and ole32.lib is always there.
+    #[link(name = "ole32")]
     extern "system" {
-        fn RoInitialize(init_type: i32) -> i32;
+        fn CoInitializeEx(reserved: *mut core::ffi::c_void, coinit: u32) -> i32;
     }
 
     static WINRT_READY: std::sync::Once = std::sync::Once::new();
 
     fn ensure_winrt() {
         WINRT_READY.call_once(|| unsafe {
-            let result = RoInitialize(RO_INIT_MULTITHREADED);
+            let result = CoInitializeEx(std::ptr::null_mut(), COINIT_MULTITHREADED);
             if result < 0 && result != RPC_E_CHANGED_MODE {
                 log::warn!("COM could not be initialised for the media session: 0x{result:08x}");
             }
