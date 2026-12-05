@@ -8,7 +8,6 @@ const live = must<HTMLElement>("live");
 const panel = must<HTMLElement>("panel");
 const tabsHost = must<HTMLElement>("tabs");
 const body = must<HTMLElement>("panel-body");
-const shellClock = must<HTMLElement>("shell-clock");
 const panelClock = must<HTMLElement>("panel-clock");
 
 let snapshot: Snapshot | null = null;
@@ -186,7 +185,10 @@ function renderLive(snap: Snapshot): void {
 
   live.replaceChildren();
   const [primary, secondary] = snap.visible;
-  if (primary) live.append(segmentView(primary.left));
+  if (primary) {
+    live.append(segmentView(primary.left));
+    live.append(segmentView(primary.right));
+  }
   if (secondary) live.append(segmentView(secondary.left));
 
   const pulse = snap.visible.some((activity) => activity.pulse);
@@ -582,9 +584,7 @@ function apply(snap: Snapshot): void {
   renderTabs(snap);
   renderPanel(snap);
 
-  const now = formatTime(new Date());
-  shellClock.textContent = now;
-  panelClock.textContent = now;
+  panelClock.textContent = formatTime(new Date());
 }
 
 // ---------------------------------------------------------------------------
@@ -688,7 +688,6 @@ for (const icon of document.querySelectorAll<HTMLElement>(".foot-icon")) {
 
 window.setInterval(() => {
   const now = formatTime(new Date());
-  shellClock.textContent = now;
   panelClock.textContent = now;
   const homeTime = document.getElementById("home-time");
   if (homeTime) homeTime.textContent = now;

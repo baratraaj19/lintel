@@ -1,0 +1,1931 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lintel — notch preview</title>
+    <style>
+/* Lintel design tokens. The whole look is driven from this block. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces, darkest at the notch and one step lighter per layer. */
+  --notch-bg: #000;
+  --notch-bg-soft: #232326;
+  --panel: #1a1a1c;
+  --panel-raised: #232326;
+  --card: #29292c;
+  --card-hover: #323236;
+  --card-active: #3a3a3e;
+
+  --text: #f2f2f4;
+  --muted: #9a9aa0;
+  --dim: #6c6c73;
+
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+
+  --blue: #0a84ff;
+  --orange: #f0a35e;
+  --green: #67d391;
+  --red: #ff7373;
+
+  --font:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI",
+    system-ui, sans-serif;
+  --mono: "SF Mono", ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, monospace;
+
+  /* One curve and one duration, used everywhere, so nothing outruns anything
+     else while the window is being resized under it. */
+  --speed: 1;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  /* The settings window still uses the older springy curve. */
+  --ease-spring: cubic-bezier(0.2, 1.22, 0.3, 1);
+  --duration: calc(380ms * var(--speed));
+  --duration-fast: calc(150ms * var(--speed));
+}
+
+[data-motion="gentle"] {
+  --speed: 1.4;
+}
+
+[data-motion="snappy"] {
+  --speed: 0.7;
+}
+
+[data-motion="reduced"] {
+  --speed: 0.001;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --speed: 0.001;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid rgba(10, 132, 255, 0.75);
+  outline-offset: 2px;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  user-select: none;
+  cursor: default;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Everything the window shows is one column: the notch bar on top of the panel,
+   centred under the camera. The extra space around it lets the shell and panel
+   transition without touching the window every frame. */
+#notch {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+/* The shell and the panel are drawn as one surface while expanded, so they share
+   a single shadow and the bottom corners belong to the panel only. */
+.shell,
+.panel {
+  pointer-events: auto;
+  background: var(--notch-bg);
+  transform: translateZ(0);
+  will-change: width, height, opacity;
+  transition:
+    width var(--duration) var(--ease),
+    height var(--duration) var(--ease),
+    border-radius var(--duration) var(--ease),
+    background-color var(--duration-fast) ease;
+}
+
+/* ---------------------------------------------------------------- the shell */
+
+.shell {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0 14px;
+  overflow: hidden;
+  border-radius: 12px 12px 14px 14px;
+  /* No shadow here: the window is cut to the pill, so a shadow would be clipped
+     rather than drawn. The pill sits against the top edge of the screen. */
+}
+
+#notch[data-size="idle"] .shell {
+  height: 36px;
+  border-radius: 12px 12px 14px 14px;
+}
+
+#notch[data-size="live"] .shell {
+  height: 52px;
+  border-radius: 0 0 18px 18px;
+}
+
+#notch[data-size="expanded"] .shell {
+  height: 46px;
+  justify-content: space-between;
+  padding: 0 16px;
+  border-radius: 0 0 4px 4px;
+  background: var(--panel);
+  box-shadow: none;
+}
+
+.shell.pulse {
+  animation: notch-pulse 820ms ease-out 2;
+}
+
+@keyframes notch-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(240, 163, 94, 0.3), 0 10px 26px rgba(0, 0, 0, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(240, 163, 94, 0), 0 10px 26px rgba(0, 0, 0, 0.5);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(240, 163, 94, 0), 0 10px 26px rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* idle */
+
+.idle-mark {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.idle-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--orange);
+  opacity: 0.85;
+  animation: breathe 4.2s ease-in-out infinite;
+}
+
+.idle-line {
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+#notch[data-size="live"] .idle-mark,
+#notch[data-size="expanded"] .idle-mark {
+  display: none;
+}
+
+/* brand (expanded only) */
+
+.brand {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.brand-mark {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--orange);
+  border-bottom: 0;
+  border-radius: 3px 3px 0 0;
+}
+
+#notch[data-size="expanded"] .brand {
+  display: flex;
+}
+
+/* ------------------------------------------------------------------ live */
+
+.live {
+  display: none;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+#notch[data-size="live"] .live {
+  display: flex;
+}
+
+.seg {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+}
+
+.seg + .seg {
+  flex: 0 1 auto;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+
+.seg[data-accent="blue"] {
+  color: var(--blue);
+}
+
+.seg[data-accent="orange"] {
+  color: var(--orange);
+}
+
+.seg[data-accent="green"] {
+  color: var(--green);
+}
+
+.seg[data-accent="red"] {
+  color: var(--red);
+}
+
+.seg-icon svg,
+.glyph svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.seg-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.seg-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 560;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.seg[data-accent="orange"] .seg-title {
+  color: var(--orange);
+}
+
+.seg[data-accent="green"] .seg-title {
+  color: var(--green);
+}
+
+.seg-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 16px;
+  color: inherit;
+}
+
+.bars i {
+  display: block;
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.85;
+  transform-origin: bottom center;
+  transform: scaleY(var(--v, 0.4));
+  animation: meter 900ms ease-in-out infinite alternate;
+  animation-delay: calc(var(--i, 0) * -130ms);
+}
+
+@keyframes meter {
+  from {
+    transform: scaleY(calc(var(--v, 0.4) * 0.4));
+    opacity: 0.55;
+  }
+  to {
+    transform: scaleY(var(--v, 0.4));
+    opacity: 0.95;
+  }
+}
+
+[data-motion="reduced"] .bars i,
+[data-motion="reduced"] .idle-dot {
+  animation: none;
+}
+
+.seg-progress {
+  position: relative;
+  width: 54px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.seg-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  transition: width 900ms linear;
+}
+
+/* ----------------------------------------------------------------- panel */
+
+.panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  background: var(--panel);
+  border-radius: 0 0 26px 26px;
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55);
+  transition:
+    height var(--duration) var(--ease),
+    opacity var(--duration-fast) ease;
+}
+
+#notch[data-size="expanded"] .panel {
+  /* 46px of notch bar above, 20px of transparent window below for the shadow. */
+  height: calc(100vh - 66px);
+  opacity: 1;
+}
+
+.panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 14px 10px;
+}
+
+.panel-clock {
+  flex: none;
+  width: 62px;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-align: right;
+}
+
+/* The reference look: a dark pill holding one icon per section, the selected one
+   in a blue square. */
+.tabbar {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--panel-raised);
+}
+
+.tab {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+
+.tab svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tab:hover {
+  color: var(--muted);
+}
+
+.tab[aria-selected="true"] {
+  background: rgba(10, 132, 255, 0.18);
+  color: var(--blue);
+}
+
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 14px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.panel-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.panel-body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  background-clip: content-box;
+}
+
+.panel-foot {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 8px 14px 12px;
+}
+
+.foot-button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.foot-button:hover {
+  background: var(--card);
+  color: var(--text);
+}
+
+.foot-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* --------------------------------------------------------------- sections */
+
+.section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 2px 7px;
+  color: var(--label, var(--dim));
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.section:first-child {
+  margin-top: 2px;
+}
+
+/* Cards: one per group, rows separated by a hairline, exactly like the
+   reference app's grouped lists. */
+.card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.card + .card {
+  margin-top: 8px;
+}
+
+.card-note {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 11px 13px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row[data-interactive="true"] {
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.row[data-interactive="true"]:hover {
+  background: var(--card-hover);
+}
+
+.row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--muted);
+}
+
+.row-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.row-icon[data-accent="blue"] {
+  background: rgba(10, 132, 255, 0.18);
+  color: var(--blue);
+}
+
+.row-icon[data-accent="orange"] {
+  background: rgba(240, 163, 94, 0.16);
+  color: var(--orange);
+}
+
+.row-icon[data-accent="green"] {
+  background: rgba(103, 211, 145, 0.16);
+  color: var(--green);
+}
+
+.row-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 590;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row-sub {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+}
+
+.chevron {
+  flex: none;
+  color: var(--dim);
+}
+
+.chevron svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.badge {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.badge[data-state="running"] {
+  border-color: rgba(103, 211, 145, 0.3);
+  color: var(--green);
+}
+
+.badge[data-state="off"] {
+  color: var(--dim);
+}
+
+.badge[data-state="soon"] {
+  border-color: rgba(240, 163, 94, 0.3);
+  color: var(--orange);
+}
+
+/* -------------------------------------------------------------- now playing */
+
+.now-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+}
+
+.artwork {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 11px;
+  background: linear-gradient(150deg, rgba(10, 132, 255, 0.5), rgba(120, 80, 255, 0.35));
+  color: #fff;
+}
+
+.artwork svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.now-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.now-title {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 620;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.now-sub {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.now-track {
+  padding: 0 13px 10px;
+}
+
+.progress {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.progress i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--blue);
+  transition: width 900ms linear;
+}
+
+.times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 13px 13px;
+}
+
+.transport button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    opacity var(--duration-fast) ease;
+}
+
+.transport button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.transport button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.transport button svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.transport button.primary {
+  background: var(--blue);
+  border-color: transparent;
+  color: #fff;
+}
+
+.transport button.primary:hover:not(:disabled) {
+  background: #2f95ff;
+}
+
+/* ------------------------------------------------------------------ extras */
+
+.hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 2px 10px;
+}
+
+.hero-time {
+  font-family: var(--mono);
+  font-size: 30px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.hero-meta {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.empty {
+  padding: 18px 0;
+  color: var(--dim);
+  font-size: 12px;
+  text-align: center;
+}
+
+.warning {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(240, 163, 94, 0.28);
+  border-radius: 12px;
+  background: rgba(240, 163, 94, 0.07);
+  color: var(--orange);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.demo-flag {
+  margin: 2px 2px 10px;
+  color: var(--orange);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Preview-only stylesheet. Everything above it in preview.html is the app's own
+   theme.css and notch.css; this file only stands in for the pieces the OS
+   window normally provides (its width) and adds the control bar. */
+
+body {
+  background: radial-gradient(1100px 620px at 50% -12%, #2b2b33 0%, #16161a 55%, #0b0b0d 100%);
+}
+
+/* The Rust side sizes the window; the browser has to be told the same widths. */
+#notch[data-size="idle"] .shell {
+  width: 168px;
+}
+
+#notch[data-size="live"] .shell {
+  width: 520px;
+}
+
+#notch[data-size="expanded"] .shell {
+  width: 700px;
+}
+
+#notch .panel {
+  width: 700px;
+}
+
+/* 660px window minus the 46px notch bar minus the 20px shadow strip. */
+#notch[data-size="expanded"] .panel {
+  height: 594px;
+}
+
+.preview-bar {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: rgba(26, 26, 28, 0.88);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%);
+  backdrop-filter: blur(14px);
+}
+
+.preview-head {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.preview-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.preview-note {
+  color: var(--dim);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.preview-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.preview-actions button {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-raised);
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.preview-actions button:hover {
+  border-color: var(--line-strong);
+  background: var(--card-hover);
+  color: var(--text);
+}
+
+    </style>
+  </head>
+  <body>
+<main id="notch" data-size="idle" data-motion="normal">
+      <div class="shell" id="shell">
+        <span class="idle-mark" aria-hidden="true"><i class="idle-dot"></i><i class="idle-line"></i></span>
+        <section class="live" id="live" aria-live="polite" aria-label="Live activity"></section>
+      </div>
+
+      <section class="panel" id="panel" aria-label="Lintel panel">
+        <header class="panel-head">
+          <span class="brand"><i class="brand-mark"></i>Lintel</span>
+          <nav class="tabbar" id="tabs" role="tablist" aria-label="Panel sections"></nav>
+          <span class="panel-clock" id="panel-clock"></span>
+        </header>
+        <div class="panel-body" id="panel-body"></div>
+        <footer class="panel-foot">
+          <button class="foot-button" id="open-settings" type="button">
+            <span class="foot-icon" data-icon="settings"></span>Settings
+          </button>
+          <button class="foot-button" id="quit" type="button">
+            <span class="foot-icon" data-icon="power"></span>Quit
+          </button>
+        </footer>
+      </section>
+    </main>
+    <script type="module">
+// preview/host.ts
+var TRACK = {
+  source: "Spotify",
+  title: "Alright",
+  artist: "Kendrick Lamar",
+  album: "To Pimp a Butterfly",
+  durationMs: 219000
+};
+var TABS = [
+  { id: "home", label: "Home" },
+  { id: "media", label: "Media" },
+  { id: "agents", label: "Agents" },
+  { id: "tools", label: "Tools" },
+  { id: "shelf", label: "Shelf" }
+];
+function module(id, name, description, tab, implemented, arrives, enabled = true) {
+  return {
+    id,
+    key: id,
+    name,
+    description,
+    implemented,
+    enabled,
+    running: implemented && enabled,
+    defaultEnabled: enabled,
+    arrives,
+    platforms: ["windows", "macos"],
+    tab
+  };
+}
+var MODULES = [
+  module("media", "Media", "Now playing from any app: title, artist, position, transport controls and a level meter on the pill.", "media", true, null),
+  module("agents", "Coding agents", "Claude Code, Codex and OpenCode sessions with state, current action, elapsed time and tokens used.", "agents", false, "Step 3"),
+  module("timers", "Timers", "Countdown timers, a stopwatch and a Pomodoro cycle, with a live countdown on the pill.", "tools", false, "Step 4"),
+  module("downloads", "Downloads", "Files arriving in your Downloads folder, with size and progress, plus recently finished files.", "tools", false, "Step 5"),
+  module("shelf", "Shelf", "Drop files, text or links on the notch and drag them back out into any app.", "shelf", false, "Step 5"),
+  module("calendar", "Calendar", "Today and tomorrow from any ICS feed, plus EventKit on macOS, with a heads-up before a meeting.", "tools", false, "Step 6"),
+  module("clipboard", "Clipboard history", "The last few text and image items, searchable and pinnable. Password-manager copies are never stored.", "tools", false, "Step 7", false),
+  module("scratchpad", "Scratchpad", "Quick notes in tabs, saved as you type, with a Markdown preview.", "tools", false, "Step 7"),
+  module("toggles", "Quick toggles", "Dark mode, microphone mute, Do Not Disturb, lock, keep awake and a camera mirror.", "tools", false, "Step 7"),
+  module("system", "System", "Battery level and charging state, plus CPU, memory and network up/down with sparklines.", "tools", false, "Step 4")
+];
+var TIMER = { label: "Focus", meta: "Pomodoro 2 of 4", positionMs: 1122000, durationMs: 1500000 };
+var state = {
+  size: "expanded",
+  paused: false,
+  playing: true,
+  positionMs: 63000,
+  pulse: false
+};
+function clock(milliseconds) {
+  const total = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total % 3600 / 60);
+  const seconds = total % 60;
+  const ss = String(seconds).padStart(2, "0");
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${ss}` : `${minutes}:${ss}`;
+}
+function mediaState() {
+  return {
+    available: true,
+    source: TRACK.source,
+    title: TRACK.title,
+    artist: TRACK.artist,
+    album: TRACK.album,
+    playing: state.playing,
+    positionMs: state.positionMs,
+    durationMs: TRACK.durationMs,
+    canToggle: true,
+    canNext: true,
+    canPrevious: true
+  };
+}
+function activities() {
+  if (state.paused || !state.playing)
+    return [];
+  return [
+    {
+      id: "media",
+      kind: "mediaPlaying",
+      left: {
+        icon: "music",
+        text: TRACK.title,
+        meta: `${TRACK.artist} · ${TRACK.source}`,
+        progress: null,
+        bars: null,
+        accent: "blue"
+      },
+      right: {
+        icon: "clock",
+        text: clock(state.positionMs),
+        meta: `-${clock(TRACK.durationMs - state.positionMs)}`,
+        progress: state.positionMs / TRACK.durationMs,
+        bars: null,
+        accent: "blue"
+      },
+      pulse: state.pulse,
+      joinUrl: null
+    },
+    {
+      id: "timer",
+      kind: "timerRunning",
+      left: {
+        icon: "timer",
+        text: TIMER.label,
+        meta: TIMER.meta,
+        progress: null,
+        bars: null,
+        accent: "orange"
+      },
+      right: {
+        icon: "clock",
+        text: clock(TIMER.positionMs),
+        meta: `-${clock(TIMER.durationMs - TIMER.positionMs)}`,
+        progress: TIMER.positionMs / TIMER.durationMs,
+        bars: null,
+        accent: "orange"
+      },
+      pulse: false,
+      joinUrl: null
+    }
+  ];
+}
+function snapshot() {
+  const live = activities();
+  return {
+    size: state.size,
+    paused: state.paused,
+    hidden: false,
+    demo: false,
+    windowCount: 1,
+    activities: live,
+    visible: live.slice(0, 2),
+    modules: MODULES.map((entry) => ({ ...entry, running: entry.implemented && !state.paused })),
+    states: { media: mediaState() },
+    settings: {
+      general: {
+        startAtLogin: false,
+        screen: "primary",
+        idleStyle: "dot",
+        shortcut: "Ctrl+Alt+Space",
+        animationSpeed: "normal",
+        reducedMotion: false,
+        hoverDelayMs: 180,
+        closeDelayMs: 260
+      },
+      liveActivity: { priority: ["media", "timers"], rotateSeconds: 6, showTwo: true },
+      modules: {}
+    },
+    platform: {
+      os: "windows",
+      osLabel: "Windows 11",
+      hasHardwareNotch: false,
+      autostartAvailable: true,
+      shortcutDefault: "Ctrl+Alt+Space",
+      settingsPath: "preview"
+    },
+    notch: { hardware: false, width: 0, height: 0 },
+    tabs: TABS
+  };
+}
+var nextId = 1;
+var listeners = new Map;
+function transformCallback(callback) {
+  const id = nextId++;
+  window[`_${id}`] = callback;
+  return id;
+}
+function emit() {
+  const id = listeners.get("lintel:snapshot");
+  if (id === undefined)
+    return;
+  const handler = window[`_${id}`];
+  handler?.({ event: "lintel:snapshot", id, payload: snapshot() });
+}
+function setSize(size) {
+  if (state.size === size)
+    return;
+  state.size = size;
+  emit();
+}
+function pulse() {
+  state.pulse = true;
+  emit();
+  state.pulse = false;
+}
+function togglePlayback() {
+  state.playing = !state.playing;
+  emit();
+}
+function togglePaused() {
+  state.paused = !state.paused;
+  emit();
+}
+async function invoke(command, args) {
+  switch (command) {
+    case "lintel_snapshot":
+      return snapshot();
+    case "lintel_expand":
+      setSize("expanded");
+      return null;
+    case "lintel_collapse":
+      setSize(activities().length > 0 ? "live" : "idle");
+      return null;
+    case "lintel_set_paused":
+      state.paused = Boolean(args?.paused);
+      emit();
+      return null;
+    case "lintel_dispatch":
+      if (args?.module === "media")
+        togglePlayback();
+      return null;
+    case "plugin:event|listen":
+      listeners.set(String(args?.event), Number(args?.handler));
+      return nextId++;
+    case "plugin:event|unlisten":
+      return null;
+    default:
+      return null;
+  }
+}
+window.__TAURI_INTERNALS__ = { invoke, transformCallback };
+window.setInterval(() => {
+  if (!state.playing || state.paused)
+    return;
+  state.positionMs = state.positionMs + 1000 >= TRACK.durationMs ? 0 : state.positionMs + 1000;
+  emit();
+}, 1000);
+var host = { setSize, pulse, togglePlayback, togglePaused, snapshot };
+
+// node_modules/@tauri-apps/api/external/tslib/tslib.es6.js
+function __classPrivateFieldGet(receiver, state, kind, f) {
+  if (kind === "a" && !f)
+    throw new TypeError("Private accessor was defined without a getter");
+  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
+    throw new TypeError("Cannot read private member from an object whose class did not declare it");
+  return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
+}
+function __classPrivateFieldSet(receiver, state, value, kind, f) {
+  if (kind === "m")
+    throw new TypeError("Private method is not writable");
+  if (kind === "a" && !f)
+    throw new TypeError("Private accessor was defined without a setter");
+  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver))
+    throw new TypeError("Cannot write private member to an object whose class did not declare it");
+  return kind === "a" ? f.call(receiver, value) : f ? f.value = value : state.set(receiver, value), value;
+}
+
+// node_modules/@tauri-apps/api/core.js
+var _Channel_instances;
+var _Channel_onmessage;
+var _Channel_nextMessageIndex;
+var _Channel_pendingMessages;
+var _Channel_messageEndIndex;
+var _Channel_deliver;
+var _Resource_rid;
+var SERIALIZE_TO_IPC_FN = "__TAURI_TO_IPC_KEY__";
+function transformCallback2(callback, once = false) {
+  return window.__TAURI_INTERNALS__.transformCallback(callback, once);
+}
+
+class Channel {
+  constructor(onmessage) {
+    _Channel_instances.add(this);
+    _Channel_onmessage.set(this, undefined);
+    _Channel_nextMessageIndex.set(this, 0);
+    _Channel_pendingMessages.set(this, []);
+    _Channel_messageEndIndex.set(this, undefined);
+    __classPrivateFieldSet(this, _Channel_onmessage, onmessage || (() => {}), "f");
+    this.id = transformCallback2((rawMessage) => {
+      const index = rawMessage.index;
+      if ("end" in rawMessage) {
+        if (index == __classPrivateFieldGet(this, _Channel_nextMessageIndex, "f")) {
+          this.cleanupCallback();
+        } else {
+          __classPrivateFieldSet(this, _Channel_messageEndIndex, index, "f");
+        }
+        return;
+      }
+      const message = rawMessage.message;
+      if (index == __classPrivateFieldGet(this, _Channel_nextMessageIndex, "f")) {
+        __classPrivateFieldGet(this, _Channel_instances, "m", _Channel_deliver).call(this, message);
+        __classPrivateFieldSet(this, _Channel_nextMessageIndex, __classPrivateFieldGet(this, _Channel_nextMessageIndex, "f") + 1, "f");
+        while (__classPrivateFieldGet(this, _Channel_nextMessageIndex, "f") in __classPrivateFieldGet(this, _Channel_pendingMessages, "f")) {
+          const message = __classPrivateFieldGet(this, _Channel_pendingMessages, "f")[__classPrivateFieldGet(this, _Channel_nextMessageIndex, "f")];
+          __classPrivateFieldGet(this, _Channel_instances, "m", _Channel_deliver).call(this, message);
+          delete __classPrivateFieldGet(this, _Channel_pendingMessages, "f")[__classPrivateFieldGet(this, _Channel_nextMessageIndex, "f")];
+          __classPrivateFieldSet(this, _Channel_nextMessageIndex, __classPrivateFieldGet(this, _Channel_nextMessageIndex, "f") + 1, "f");
+        }
+        if (__classPrivateFieldGet(this, _Channel_nextMessageIndex, "f") === __classPrivateFieldGet(this, _Channel_messageEndIndex, "f")) {
+          this.cleanupCallback();
+        }
+      } else {
+        __classPrivateFieldGet(this, _Channel_pendingMessages, "f")[index] = message;
+      }
+    });
+  }
+  cleanupCallback() {
+    window.__TAURI_INTERNALS__.unregisterCallback(this.id);
+  }
+  set onmessage(handler) {
+    __classPrivateFieldSet(this, _Channel_onmessage, handler, "f");
+  }
+  get onmessage() {
+    return __classPrivateFieldGet(this, _Channel_onmessage, "f");
+  }
+  [(_Channel_onmessage = new WeakMap, _Channel_nextMessageIndex = new WeakMap, _Channel_pendingMessages = new WeakMap, _Channel_messageEndIndex = new WeakMap, _Channel_instances = new WeakSet, _Channel_deliver = function _Channel_deliver2(message) {
+    try {
+      __classPrivateFieldGet(this, _Channel_onmessage, "f").call(this, message);
+    } catch (error) {
+      queueMicrotask(() => {
+        throw error;
+      });
+    }
+  }, SERIALIZE_TO_IPC_FN)]() {
+    return `__CHANNEL__:${this.id}`;
+  }
+  toJSON() {
+    return this[SERIALIZE_TO_IPC_FN]();
+  }
+}
+async function invoke2(cmd, args = {}, options) {
+  return window.__TAURI_INTERNALS__.invoke(cmd, args, options);
+}
+class Resource {
+  get rid() {
+    return __classPrivateFieldGet(this, _Resource_rid, "f");
+  }
+  constructor(rid) {
+    _Resource_rid.set(this, undefined);
+    __classPrivateFieldSet(this, _Resource_rid, rid, "f");
+  }
+  async close() {
+    return invoke2("plugin:resources|close", {
+      rid: this.rid
+    });
+  }
+  async[(_Resource_rid = new WeakMap, Symbol.asyncDispose)]() {
+    await this.close();
+  }
+}
+
+// node_modules/@tauri-apps/api/event.js
+var TauriEvent;
+(function(TauriEvent) {
+  TauriEvent["WINDOW_RESIZED"] = "tauri://resize";
+  TauriEvent["WINDOW_MOVED"] = "tauri://move";
+  TauriEvent["WINDOW_CLOSE_REQUESTED"] = "tauri://close-requested";
+  TauriEvent["WINDOW_DESTROYED"] = "tauri://destroyed";
+  TauriEvent["WINDOW_FOCUS"] = "tauri://focus";
+  TauriEvent["WINDOW_BLUR"] = "tauri://blur";
+  TauriEvent["WINDOW_SCALE_FACTOR_CHANGED"] = "tauri://scale-change";
+  TauriEvent["WINDOW_THEME_CHANGED"] = "tauri://theme-changed";
+  TauriEvent["WINDOW_CREATED"] = "tauri://window-created";
+  TauriEvent["WINDOW_SUSPENDED"] = "tauri://suspended";
+  TauriEvent["WINDOW_RESUMED"] = "tauri://resumed";
+  TauriEvent["WEBVIEW_CREATED"] = "tauri://webview-created";
+  TauriEvent["DRAG_ENTER"] = "tauri://drag-enter";
+  TauriEvent["DRAG_OVER"] = "tauri://drag-over";
+  TauriEvent["DRAG_DROP"] = "tauri://drag-drop";
+  TauriEvent["DRAG_LEAVE"] = "tauri://drag-leave";
+})(TauriEvent || (TauriEvent = {}));
+async function _unlisten(event, eventId) {
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener(event, eventId);
+  await invoke2("plugin:event|unlisten", {
+    event,
+    eventId
+  });
+}
+async function listen(event, handler, options) {
+  var _a;
+  const target = typeof (options === null || options === undefined ? undefined : options.target) === "string" ? { kind: "AnyLabel", label: options.target } : (_a = options === null || options === undefined ? undefined : options.target) !== null && _a !== undefined ? _a : { kind: "Any" };
+  return invoke2("plugin:event|listen", {
+    event,
+    target,
+    handler: transformCallback2(handler)
+  }).then((eventId) => {
+    return async () => _unlisten(event, eventId);
+  });
+}
+
+// src/notch.ts
+var notch = must("notch");
+var shell = must("shell");
+var live = must("live");
+var panel = must("panel");
+var tabsHost = must("tabs");
+var body = must("panel-body");
+var panelClock = must("panel-clock");
+var snapshot2 = null;
+var activeTab = "home";
+var hoverTimer;
+var leaveTimer;
+var lastLiveKey = "";
+var lastPanelKey = "";
+function must(id) {
+  const element = document.getElementById(id);
+  if (!element)
+    throw new Error(`missing element #${id}`);
+  return element;
+}
+var GLYPHS = {
+  home: '<path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10.5V19h11v-8.5"/>',
+  music: '<path d="M9 17V6l8-2v11"/><circle cx="7" cy="17" r="2.2"/><circle cx="15" cy="16" r="2.2"/>',
+  waveform: '<path d="M4 12h2M9 8v8M14 5v14M19 10v4"/>',
+  timer: '<circle cx="12" cy="13.5" r="6.5"/><path d="M12 10v3.5l2.4 1.8"/><path d="M9.5 3h5"/>',
+  clock: '<circle cx="12" cy="12" r="7.5"/><path d="M12 8.5V12l2.6 1.6"/>',
+  download: '<path d="M12 4v10"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/>',
+  check: '<path d="M5 13l4 4L19 7"/>',
+  agent: '<rect x="4" y="7.5" width="16" height="11" rx="3"/><path d="M12 4v3.5"/><circle cx="9" cy="12.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="12.5" r="1" fill="currentColor" stroke="none"/>',
+  message: '<path d="M4 5h16v11H9l-5 4z"/>',
+  calendar: '<rect x="4" y="6" width="16" height="14" rx="2.5"/><path d="M4 10.5h16M9 4v3.5M15 4v3.5"/>',
+  video: '<rect x="3" y="7" width="12.5" height="10" rx="2.5"/><path d="M15.5 11l5.5-3v8l-5.5-3z"/>',
+  battery: '<rect x="3" y="8.5" width="16" height="7" rx="2"/><path d="M21 11v2"/><rect x="5.5" y="10.5" width="5" height="3" rx="1" fill="currentColor" stroke="none"/>',
+  level: '<path d="M4 18V9M9 18V5M14 18v-6M19 18V7"/>',
+  percent: '<path d="M6 18L18 6"/><circle cx="7.5" cy="7.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/>',
+  beam: '<path d="M4 8h16"/><path d="M6 8v11M18 8v11"/>',
+  box: '<path d="M4 8.5 12 5l8 3.5v7L12 19l-8-3.5z"/><path d="M4 8.5 12 12l8-3.5M12 12v7"/>',
+  sliders: '<path d="M4 8h10M18 8h2M4 16h4M12 16h8"/><circle cx="16" cy="8" r="2"/><circle cx="10" cy="16" r="2"/>',
+  settings: '<circle cx="12" cy="12" r="2.6"/><path d="M12 4v2.2M12 17.8V20M4.9 8l1.9 1.1M17.2 14.9 19.1 16M4.9 16l1.9-1.1M17.2 9.1 19.1 8"/>',
+  power: '<path d="M12 4v7"/><path d="M7.5 7a6.5 6.5 0 1 0 9 0"/>',
+  play: '<path d="M8 5.5 18 12 8 18.5z" fill="currentColor" stroke="none"/>',
+  pause: '<rect x="7" y="5.5" width="3.4" height="13" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.6" y="5.5" width="3.4" height="13" rx="1.2" fill="currentColor" stroke="none"/>',
+  previous: '<path d="M7 5.5v13"/><path d="M18.5 5.5 9 12l9.5 6.5z" fill="currentColor" stroke="none"/>',
+  next: '<path d="M17 5.5v13"/><path d="M5.5 5.5 15 12l-9.5 6.5z" fill="currentColor" stroke="none"/>',
+  chevron: '<path d="M9.5 5.5 16 12l-6.5 6.5"/>',
+  dot: '<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>'
+};
+function svg(name) {
+  const paths = GLYPHS[name] ?? GLYPHS.beam;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths}</svg>`;
+}
+var TAB_ICONS = {
+  home: "home",
+  media: "music",
+  agents: "agent",
+  tools: "sliders",
+  shelf: "box"
+};
+var MODULE_ICONS = {
+  media: "music",
+  agents: "agent",
+  timers: "timer",
+  downloads: "download",
+  shelf: "box",
+  calendar: "calendar",
+  clipboard: "message",
+  scratchpad: "beam",
+  toggles: "power",
+  system: "level"
+};
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className)
+    node.className = className;
+  if (text !== undefined)
+    node.textContent = text;
+  return node;
+}
+function formatTime(date) {
+  return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+function formatDate(date) {
+  return date.toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long"
+  });
+}
+function formatClock(milliseconds) {
+  const total = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total % 3600 / 60);
+  const seconds = total % 60;
+  const ss = String(seconds).padStart(2, "0");
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${ss}` : `${minutes}:${ss}`;
+}
+function segmentView(segment) {
+  const wrap = element("div", "seg");
+  wrap.dataset.accent = segment.accent;
+  const icon = element("span", "seg-icon");
+  icon.innerHTML = svg(segment.icon);
+  wrap.append(icon);
+  const copy = element("span", "seg-copy");
+  copy.append(element("span", "seg-title", segment.text));
+  if (segment.meta)
+    copy.append(element("span", "seg-meta", segment.meta));
+  wrap.append(copy);
+  if (segment.bars && segment.bars.length > 0) {
+    const bars = element("span", "bars");
+    bars.setAttribute("aria-hidden", "true");
+    segment.bars.forEach((value, index) => {
+      const bar = element("i");
+      bar.style.setProperty("--v", String(Math.min(1, Math.max(0.15, value))));
+      bar.style.setProperty("--i", String(index));
+      bars.append(bar);
+    });
+    wrap.append(bars);
+  }
+  if (typeof segment.progress === "number") {
+    const progress = element("span", "seg-progress");
+    const fill = element("i");
+    fill.style.width = `${Math.round(segment.progress * 100)}%`;
+    progress.append(fill);
+    wrap.append(progress);
+  }
+  return wrap;
+}
+function activityKey(activity) {
+  return [
+    activity.id,
+    activity.left.text,
+    activity.left.meta ?? "",
+    activity.right.text,
+    activity.right.meta ?? "",
+    activity.right.progress ?? ""
+  ].join("|");
+}
+function renderLive(snap) {
+  const key = `${snap.size}|${snap.paused}|${snap.visible.map(activityKey).join("~")}`;
+  if (key === lastLiveKey)
+    return;
+  lastLiveKey = key;
+  live.replaceChildren();
+  const [primary, secondary] = snap.visible;
+  if (primary) {
+    live.append(segmentView(primary.left));
+    live.append(segmentView(primary.right));
+  }
+  if (secondary)
+    live.append(segmentView(secondary.left));
+  const pulse = snap.visible.some((activity) => activity.pulse);
+  shell.classList.toggle("pulse", pulse);
+  if (pulse) {
+    window.setTimeout(() => shell.classList.remove("pulse"), 1800);
+  }
+}
+function badge(text, state) {
+  const node = element("span", "badge", text);
+  node.dataset.state = state;
+  return node;
+}
+function section(title, trailing) {
+  const node = element("div", "section");
+  node.append(element("span", undefined, title));
+  if (trailing)
+    node.append(trailing);
+  return node;
+}
+function card(...children) {
+  const node = element("div", "card");
+  node.append(...children);
+  return node;
+}
+function chevron() {
+  const node = element("span", "chevron");
+  node.innerHTML = svg("chevron");
+  return node;
+}
+function row(options) {
+  const node = options.onClick ? element("button", "row") : element("div", "row");
+  if (node instanceof HTMLButtonElement) {
+    node.type = "button";
+  }
+  if (options.onClick) {
+    node.dataset.interactive = "true";
+    node.addEventListener("click", options.onClick);
+  }
+  const icon = element("span", "row-icon");
+  icon.dataset.accent = options.accent ?? "neutral";
+  icon.innerHTML = svg(options.icon);
+  node.append(icon);
+  const copy = element("div", "row-copy");
+  copy.append(element("div", "row-title", options.title));
+  if (options.sub)
+    copy.append(element("div", "row-sub", options.sub));
+  node.append(copy);
+  if (options.trailing)
+    node.append(options.trailing);
+  return node;
+}
+function moduleRow(module) {
+  const state = !module.implemented ? badge(module.arrives ?? "Planned", "soon") : !module.enabled ? badge("Off", "off") : badge(module.running ? "Running" : "On", module.running ? "running" : "off");
+  const accent = module.running ? "green" : module.enabled ? "blue" : "neutral";
+  return row({
+    icon: MODULE_ICONS[module.key] ?? "beam",
+    title: module.name,
+    sub: module.description,
+    accent,
+    trailing: state
+  });
+}
+function homeView(snap) {
+  const fragment = document.createDocumentFragment();
+  if (snap.demo) {
+    fragment.append(element("div", "demo-flag", "Demo mode · activities are simulated"));
+  }
+  const hero = element("div", "hero");
+  const time = element("div", "hero-time", formatTime(new Date));
+  time.id = "home-time";
+  hero.append(time);
+  const meta = element("div", "hero-meta");
+  meta.append(element("div", undefined, formatDate(new Date)));
+  meta.append(element("div", undefined, snap.notch.hardware ? `${snap.platform.osLabel} · hardware notch` : `${snap.platform.osLabel} · simulated notch`));
+  hero.append(meta);
+  fragment.append(hero);
+  fragment.append(section("Live activity", badge(snap.paused ? "Paused" : `${snap.activities.length} active`, snap.paused || snap.activities.length === 0 ? "off" : "running")));
+  const activityRows = [];
+  if (snap.activities.length === 0) {
+    const note = element("p", "card-note", snap.paused ? "Everything is paused from the tray menu. Turn it back on there or in Settings." : "Nothing live right now. Media, timers, downloads and agents appear here as they happen.");
+    fragment.append(card(note));
+  } else {
+    for (const activity of snap.activities) {
+      const detail = [activity.left.meta, activity.right.text].filter((part) => Boolean(part)).join(" · ");
+      activityRows.push(row({
+        icon: activity.left.icon,
+        title: activity.left.text,
+        sub: detail || undefined,
+        accent: activity.left.accent === "neutral" ? "blue" : activity.left.accent
+      }));
+    }
+    fragment.append(card(...activityRows));
+  }
+  const enabled = snap.modules.filter((module) => module.enabled);
+  fragment.append(section("Modules", badge(`${enabled.length} of ${snap.modules.length} on`, "off")));
+  fragment.append(card(row({
+    icon: snap.paused ? "play" : "pause",
+    title: snap.paused ? "Resume everything" : "Pause everything",
+    sub: snap.paused ? "Start the modules again" : "Stop every module; nothing runs while paused",
+    accent: snap.paused ? "green" : "neutral",
+    trailing: chevron(),
+    onClick: () => {
+      invoke2("lintel_set_paused", { paused: !snap.paused }).catch(() => {
+        return;
+      });
+    }
+  }), row({
+    icon: "beam",
+    title: "Registration",
+    sub: `${snap.settings.general.shortcut} toggles the panel · drawn on ${snap.windowCount} ${snap.windowCount === 1 ? "screen" : "screens"}`
+  })));
+  return fragment;
+}
+function transportButton(icon, label, action, enabled, primary = false) {
+  const button = element("button", primary ? "primary" : undefined);
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.disabled = !enabled;
+  button.innerHTML = svg(icon);
+  button.addEventListener("click", () => {
+    invoke2("lintel_dispatch", { module: "media", action, payload: {} }).catch(() => {
+      return;
+    });
+  });
+  return button;
+}
+function nowPlaying(media) {
+  const head = element("div", "now-head");
+  const artwork = element("div", "artwork");
+  artwork.innerHTML = svg("music");
+  head.append(artwork);
+  const copy = element("div", "now-copy");
+  copy.append(element("div", "now-title", media.title || "Unknown track"));
+  const sub = [media.artist, media.album].filter(Boolean).join(" · ") || media.source;
+  copy.append(element("div", "now-sub", sub));
+  head.append(copy);
+  const node = card(head);
+  if (media.durationMs > 0) {
+    const track = element("div", "now-track");
+    const progress = element("div", "progress");
+    const fill = element("i");
+    fill.style.width = `${Math.round(media.positionMs / media.durationMs * 100)}%`;
+    progress.append(fill);
+    track.append(progress);
+    const times = element("div", "times");
+    times.append(element("span", undefined, formatClock(media.positionMs)));
+    times.append(element("span", undefined, `-${formatClock(media.durationMs - media.positionMs)}`));
+    track.append(times);
+    node.append(track);
+  }
+  const transport = element("div", "transport");
+  transport.append(transportButton("previous", "Previous track", "previous", media.canPrevious), transportButton(media.playing ? "pause" : "play", media.playing ? "Pause" : "Play", "toggle", media.canToggle, true), transportButton("next", "Next track", "next", media.canNext));
+  node.append(transport);
+  return node;
+}
+function mediaView(snap) {
+  const fragment = document.createDocumentFragment();
+  const media = snap.states.media;
+  const playing = Boolean(media && media.available);
+  fragment.append(section("Now playing", playing ? badge(media?.source ?? "", "running") : undefined));
+  if (playing && media) {
+    fragment.append(nowPlaying(media));
+  } else {
+    fragment.append(card(element("p", "card-note", "Nothing is playing. Start a track in any player and it shows up here; Windows reports every app that publishes a media session, macOS reports Music and Spotify.")));
+  }
+  const module = snap.modules.find((candidate) => candidate.key === "media");
+  if (module) {
+    fragment.append(section("Module"));
+    fragment.append(card(moduleRow(module)));
+  }
+  return fragment;
+}
+function tabModules(snap, tab) {
+  return snap.modules.filter((module) => module.tab === tab);
+}
+function modulesView(snap, tab) {
+  const fragment = document.createDocumentFragment();
+  const modules = tabModules(snap, tab);
+  const label = snap.tabs.find((candidate) => candidate.id === tab)?.label ?? "Modules";
+  fragment.append(section(label));
+  if (modules.length === 0) {
+    fragment.append(card(element("p", "card-note", "Nothing lives in this tab yet.")));
+    return fragment;
+  }
+  fragment.append(card(...modules.map(moduleRow)));
+  const pending = modules.filter((module) => !module.implemented);
+  if (pending.length > 0) {
+    fragment.append(card(element("p", "card-note", "Modules marked with a step are not built yet. Nothing runs and no permission is requested for them.")));
+  }
+  return fragment;
+}
+function renderPanel(snap) {
+  const key = [
+    activeTab,
+    snap.size,
+    snap.paused,
+    snap.demo,
+    snap.visible.map(activityKey).join("~"),
+    snap.activities.map(activityKey).join("~"),
+    snap.modules.map((module) => `${module.key}:${module.enabled}:${module.running}`).join(","),
+    snap.windowCount,
+    snap.settings.general.shortcut,
+    JSON.stringify(snap.states)
+  ].join("|");
+  if (key === lastPanelKey)
+    return;
+  lastPanelKey = key;
+  const scroll = body.scrollTop;
+  body.replaceChildren();
+  if (activeTab === "home") {
+    body.append(homeView(snap));
+  } else if (activeTab === "media") {
+    body.append(mediaView(snap));
+  } else {
+    body.append(modulesView(snap, activeTab));
+  }
+  body.scrollTop = scroll;
+}
+function renderTabs(snap) {
+  if (tabsHost.childElementCount !== snap.tabs.length) {
+    tabsHost.replaceChildren();
+    for (const tab of snap.tabs) {
+      const button = element("button", "tab");
+      button.type = "button";
+      button.setAttribute("role", "tab");
+      button.title = tab.label;
+      button.setAttribute("aria-label", tab.label);
+      button.innerHTML = svg(TAB_ICONS[tab.id] ?? "beam");
+      button.addEventListener("click", () => {
+        activeTab = tab.id;
+        lastPanelKey = "";
+        if (snapshot2) {
+          renderTabs(snapshot2);
+          renderPanel(snapshot2);
+        }
+      });
+      tabsHost.append(button);
+    }
+  }
+  for (const [index, tab] of snap.tabs.entries()) {
+    const button = tabsHost.children[index];
+    button.setAttribute("aria-selected", String(tab.id === activeTab));
+  }
+}
+function apply(snap) {
+  snapshot2 = snap;
+  notch.dataset.size = snap.size;
+  notch.dataset.motion = snap.settings.general.reducedMotion ? "reduced" : snap.settings.general.animationSpeed;
+  renderLive(snap);
+  renderTabs(snap);
+  renderPanel(snap);
+  panelClock.textContent = formatTime(new Date);
+}
+function expand() {
+  window.clearTimeout(hoverTimer);
+  invoke2("lintel_expand").catch(() => {
+    return;
+  });
+}
+function collapse() {
+  window.clearTimeout(leaveTimer);
+  invoke2("lintel_collapse").catch(() => {
+    return;
+  });
+}
+function scheduleExpand() {
+  if (!snapshot2 || snapshot2.size === "expanded")
+    return;
+  window.clearTimeout(hoverTimer);
+  const delay = snapshot2.settings.general.hoverDelayMs;
+  hoverTimer = window.setTimeout(expand, Math.max(delay, 0));
+}
+function scheduleCollapse() {
+  if (!snapshot2 || snapshot2.size !== "expanded")
+    return;
+  window.clearTimeout(leaveTimer);
+  const delay = snapshot2.settings.general.closeDelayMs;
+  leaveTimer = window.setTimeout(collapse, Math.max(delay, 0));
+}
+function cancelCollapse() {
+  window.clearTimeout(leaveTimer);
+}
+var interactive = [shell, panel];
+for (const target of interactive) {
+  target.addEventListener("pointerenter", () => {
+    cancelCollapse();
+    scheduleExpand();
+  });
+  target.addEventListener("pointerleave", (event) => {
+    window.clearTimeout(hoverTimer);
+    const next = event.relatedTarget;
+    if (next && interactive.some((node) => node.contains(next)))
+      return;
+    scheduleCollapse();
+  });
+}
+shell.addEventListener("click", (event) => {
+  const target = event.target;
+  if (target && target.closest("button"))
+    return;
+  if (!snapshot2)
+    return;
+  window.clearTimeout(hoverTimer);
+  if (snapshot2.size === "expanded")
+    collapse();
+  else
+    expand();
+});
+shell.addEventListener("wheel", (event) => {
+  if (!snapshot2)
+    return;
+  if (snapshot2.size !== "expanded" && event.deltaY > 0) {
+    expand();
+    return;
+  }
+  invoke2("lintel_scroll", { delta: -event.deltaY }).catch(() => {
+    return;
+  });
+}, { passive: true });
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape")
+    collapse();
+});
+window.addEventListener("focusin", (event) => {
+  const target = event.target;
+  if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) {
+    invoke2("lintel_keyboard_focus", { enabled: true }).catch(() => {
+      return;
+    });
+  }
+});
+window.addEventListener("focusout", () => {
+  invoke2("lintel_keyboard_focus", { enabled: false }).catch(() => {
+    return;
+  });
+});
+document.getElementById("open-settings")?.addEventListener("click", () => {
+  invoke2("lintel_open_settings").catch(() => {
+    return;
+  });
+});
+document.getElementById("quit")?.addEventListener("click", () => {
+  invoke2("lintel_quit").catch(() => {
+    return;
+  });
+});
+for (const icon of document.querySelectorAll(".foot-icon")) {
+  icon.innerHTML = svg(icon.dataset.icon ?? "beam");
+}
+window.setInterval(() => {
+  const now = formatTime(new Date);
+  panelClock.textContent = now;
+  const homeTime = document.getElementById("home-time");
+  if (homeTime)
+    homeTime.textContent = now;
+}, 1000);
+listen("lintel:snapshot", (event) => apply(event.payload));
+invoke2("lintel_snapshot").then(apply).catch((error) => {
+  body.textContent = `Lintel could not read its state: ${String(error)}`;
+});
+
+// preview/main.ts
+function button(label, onClick) {
+  const node = document.createElement("button");
+  node.type = "button";
+  node.textContent = label;
+  node.addEventListener("click", onClick);
+  return node;
+}
+var bar = document.createElement("div");
+bar.className = "preview-bar";
+var head = document.createElement("div");
+head.className = "preview-head";
+head.append(Object.assign(document.createElement("span"), {
+  className: "preview-title",
+  textContent: "Notch preview"
+}), Object.assign(document.createElement("span"), {
+  className: "preview-note",
+  textContent: "mock data · real renderer and CSS"
+}));
+var actions = document.createElement("div");
+actions.className = "preview-actions";
+actions.append(button("Idle", () => host.setSize("idle")), button("Live", () => host.setSize("live")), button("Expanded", () => host.setSize("expanded")), button("Pulse", () => host.pulse()), button("Play / pause", () => host.togglePlayback()), button("Pause all", () => host.togglePaused()));
+bar.append(head, actions);
+document.body.append(bar);
+
+    </script>
+  </body>
+</html>

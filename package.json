@@ -8,6 +8,7 @@
     "dev": "vite --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 1420",
+    "preview:notch": "bun scripts/build-preview.mjs",
     "icons": "node scripts/gen-icons.mjs",
     "postinstall": "node scripts/gen-icons.mjs",
     "tauri": "tauri"

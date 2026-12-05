@@ -1,0 +1,91 @@
+/* Preview-only stylesheet. Everything above it in preview.html is the app's own
+   theme.css and notch.css; this file only stands in for the pieces the OS
+   window normally provides (its width) and adds the control bar. */
+
+body {
+  background: radial-gradient(1100px 620px at 50% -12%, #2b2b33 0%, #16161a 55%, #0b0b0d 100%);
+}
+
+/* The Rust side sizes the window; the browser has to be told the same widths. */
+#notch[data-size="idle"] .shell {
+  width: 168px;
+}
+
+#notch[data-size="live"] .shell {
+  width: 520px;
+}
+
+#notch[data-size="expanded"] .shell {
+  width: 700px;
+}
+
+#notch .panel {
+  width: 700px;
+}
+
+/* 660px window minus the 46px notch bar minus the 20px shadow strip. */
+#notch[data-size="expanded"] .panel {
+  height: 594px;
+}
+
+.preview-bar {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: rgba(26, 26, 28, 0.88);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%);
+  backdrop-filter: blur(14px);
+}
+
+.preview-head {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.preview-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.preview-note {
+  color: var(--dim);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.preview-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.preview-actions button {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-raised);
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.preview-actions button:hover {
+  border-color: var(--line-strong);
+  background: var(--card-hover);
+  color: var(--text);
+}
